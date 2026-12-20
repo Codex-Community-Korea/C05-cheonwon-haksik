@@ -5,9 +5,14 @@ const POST = 2680.0
 const FLOOR = 844
 const NIGHT = Color("101010")
 const SCREEN = Rect2(0,0,1920,1080)
+const TRANSITION_TIME = 3.6
+const SPRING_REVEAL_TIME = 4.2
 var phase := Phase.EXIT
 var elapsed := 0.0
 var fade := 0.0
+var departure_camera := 0.0
+var departure_hero := 0.0
+var departure_friend := 0.0
 var show_controls := true
 var overlay := ColorRect.new()
 var shade := ShaderMaterial.new()
@@ -28,19 +33,25 @@ uniform vec2 center;
 uniform vec2 bulb;
 uniform float reveal = -1.0;
 uniform float dim;
+uniform float lamp_power;
+uniform sampler2D previous_scene : filter_linear;
+uniform float dissolve = 1.0;
 void fragment(){
 	vec3 c = texture(screen,SCREEN_UV).rgb;
 	float r = length((UV-center)*vec2(1920.,1080.));
 	float illumination = 1.-smoothstep(55.,365.,r);
 	float grey = dot(c,vec3(.299,.587,.114));
-	COLOR = vec4(vec3(grey*illumination*(1.-dim)),1.);
+	float lamp_distance = length((UV-bulb)*vec2(1920.,1080.));
+	float lamp_light = exp(-lamp_distance*lamp_distance/135000.)*lamp_power;
+	COLOR = vec4(vec3(clamp(grey*max(illumination,lamp_light)+lamp_light*.12,0.,1.)*(1.-dim)),1.);
 	if(reveal >= 0.){
 		float d = length((UV-bulb)*vec2(1920.,1080.));
 		float front = mix(-100.,2350.,reveal);
 		float visible = 1.-smoothstep(front-470.,front+370.,d);
 		float glow = exp(-d/175.)*(1.-reveal);
 		vec3 monochrome = vec3(dot(c,vec3(.299,.587,.114)))*.43;
-		COLOR = vec4(mix(monochrome,c,visible)+vec3(1.,.88,.59)*glow*.32,1.);
+		vec3 next_scene = mix(monochrome,c,visible)+vec3(1.,.88,.59)*glow*.32;
+		COLOR = vec4(mix(texture(previous_scene,UV).rgb,next_scene,dissolve),1.);
 	}
 }
 """
@@ -57,9 +68,9 @@ func _unhandled_key_input(event):
 func _physics_process(dt):
 	if phase == Phase.SPRING:
 		if fade>0:
-			fade = maxf(0,fade-dt/2.1)
+			fade = maxf(0,fade-dt/SPRING_REVEAL_TIME)
 			var before = hero
-			hero = lerpf(65,340,smoothstep(0,.82,1-fade))
+			hero = 212-(POST-departure_hero)
 			var old_friend = friend_x
 			friend_x = move_toward(friend_x,hero-FOLLOW_GAP,dt*220)
 			friend_stride += absf(friend_x-old_friend)*.045
@@ -68,6 +79,7 @@ func _physics_process(dt):
 			clock += dt
 			overlay.visible = fade>0
 			shade.set_shader_parameter("reveal",smoothstep(0,1,1-fade))
+			shade.set_shader_parameter("dissolve",smoothstep(0,.32,1-fade))
 			queue_redraw()
 			return
 		super(dt)
@@ -103,23 +115,33 @@ func advance_intro(dt,axis,action):
 				elif met and hero>=POST-120:
 					phase = Phase.LIGHT
 					elapsed = 0
+					departure_camera = camera
+					departure_hero = hero
+					departure_friend = friend_x
 					chime(784)
-			camera = lerpf(camera,clampf(hero-830,0,POST-1570),1-exp(-5*dt))
+			if phase == Phase.ROAD:
+				camera = lerpf(camera,clampf(hero-830,0,POST-1570),1-exp(-5*dt))
 		Phase.LIGHT:
-			if elapsed>=.95:
+			var slide = smoothstep(.65,TRANSITION_TIME-.45,elapsed)
+			camera = lerpf(departure_camera,POST-212,slide)
+			friend_x = lerpf(departure_friend,departure_hero-FOLLOW_GAP,slide)
+			if elapsed>=TRANSITION_TIME:
+				if DisplayServer.get_name() != "headless":
+					shade.set_shader_parameter("previous_scene",ImageTexture.create_from_image(get_viewport().get_texture().get_image()))
 				phase = Phase.SPRING
 				carrying_lantern = false
 				reset_checkpoint()
-				hero = 65
+				hero = 212-(POST-departure_hero)
 				camera = 0
-				friend_x = -26
+				friend_x = hero-FOLLOW_GAP
 				blink = 0
 				fade = 1
 				shade.set_shader_parameter("reveal",0.0)
+				shade.set_shader_parameter("dissolve",0.0)
 				shade.set_shader_parameter("bulb",Vector2(212,MIRROR_Y)/SCREEN.size)
 				queue_redraw()
 				return
-	if met:
+	if met and phase != Phase.LIGHT:
 		var old = friend_x
 		if friend_x > hero or phase == Phase.LIGHT:
 			friend_x = move_toward(friend_x,hero-FOLLOW_GAP,dt*260)
@@ -140,7 +162,9 @@ func _draw():
 	var light = Vector2(hero-camera+face*30,FLOOR-32-altitude*ACTOR_SCALE)
 	var lit = phase==Phase.LIGHT
 	shade.set_shader_parameter("center",light/SCREEN.size)
-	shade.set_shader_parameter("dim",smoothstep(.4,.95,elapsed) if lit else 0.0)
+	shade.set_shader_parameter("bulb",Vector2(POST-camera,MIRROR_Y)/SCREEN.size)
+	shade.set_shader_parameter("lamp_power",smoothstep(0,2.7,elapsed) if lit else 0.0)
+	shade.set_shader_parameter("dim",smoothstep(2.85,TRANSITION_TIME,elapsed)*.2 if lit else 0.0)
 	road(light,lit)
 
 func road(light,lit):
@@ -170,9 +194,11 @@ func road(light,lit):
 	draw_rect(Rect2(door-39,680,110*gap,164),Color("dedede"))
 	draw_circle(Vector2(door+55,766),5,Color.WHITE)
 	if lit:
-		halo(POST-camera,FLOOR-203,615,615,Color.WHITE)
+		halo(POST-camera,FLOOR-203,615,615,Color(1,1,1,smoothstep(0,2.7,elapsed)))
 	halo(light.x,light.y,165,155,Color(1,1,1,.82))
-	lamp(POST,lit)
+	lamp(POST,false)
+	if lit:
+		halo(POST-camera,MIRROR_Y,310,310,Color(1,1,1,smoothstep(0,2.7,elapsed)))
 	if met:
 		draw_friend()
 	else:

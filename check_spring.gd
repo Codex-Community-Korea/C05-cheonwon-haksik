@@ -40,7 +40,7 @@ func check():
 	await process_frame
 	await process_frame
 	snapshot("bloom")
-	for i in 67:
+	for i in 180:
 		if game.phase == game.Phase.LIGHT:
 			game.advance_intro(.016,0,false)
 	assert(game.phase == game.Phase.SPRING and game.met)
@@ -49,9 +49,13 @@ func check():
 	await process_frame
 	await process_frame
 	snapshot("reveal")
-	for i in 74:
+	for i in 200:
 		game._physics_process(1.0/60)
 	assert(not game.overlay.visible)
+	assert(is_equal_approx(game.hero,212-(game.POST-game.departure_hero)))
+	# Restore the normal starting position for the existing spring play tests.
+	game.hero = 340
+	game.friend_x = game.hero-game.FOLLOW_GAP
 	await process_frame
 	await process_frame
 	snapshot("start")
