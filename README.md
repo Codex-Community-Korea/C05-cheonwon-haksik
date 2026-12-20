@@ -55,6 +55,8 @@ godot --headless --path . --script tests/check_cookie.gd
 
 ## 최근 Codex 작업
 
+시작 화면에서 `game_start.mp3`만 반복 재생하도록 변경했습니다. Godot에서 Space 입력 후 음악 종료와 프롤로그 바람·알람 재생을 확인했습니다.
+
 시작 화면에 고운바탕 Bold와 고운돋움을 적용하고 Godot에서 글자 배치와 Space 입력을 확인했습니다.
 
 코드와 문서를 분리하고 사용하지 않는 구형 이미지와 프롤로그 영상을 저장소에서 정리했습니다. 캐시 없이 Godot 자동 검사 3종과 브라우저 배경 미리보기를 확인했습니다. [전체 작업 기록](docs/CODEX_LOG.md)

@@ -39,7 +39,7 @@ func _ready():
 				start_cookie()
 				return
 	if ending.is_empty():
-		audio.cue("wind",-3.,.8)
+		audio.cue("game_start")
 		title = preload("res://prologue/title.gd").new()
 		add_child(title)
 		move_child(title,$FilmGrain.get_index())
@@ -65,6 +65,7 @@ func _process(delta):
 			title = null
 			elapsed = 0.
 			$SpaceHint.show()
+			audio.cue("wind",-3.,.8)
 			audio.cue("alarm",0.,.25)
 		return
 	elapsed += delta
@@ -114,6 +115,7 @@ func _unhandled_key_input(event):
 	if event.keycode == KEY_SPACE and event.pressed and not event.echo:
 		get_viewport().set_input_as_handled()
 		if title:
+			audio.fade("game_start",.85)
 			starting = true
 			return
 		requested = mini(cuts.size(), maxi(index, requested) + 1)
