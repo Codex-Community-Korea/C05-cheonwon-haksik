@@ -150,6 +150,7 @@ func check():
 	await process_frame
 	snapshot("brace")
 	assert(game.friend_assist > .9)
+	assert(game.memory_age < 0)
 	var left = false
 	var right = false
 	for i in 48:
@@ -161,9 +162,29 @@ func check():
 	var pos = game.bottle
 	walk(game,45,false)
 	assert(game.bottle == pos and pos > 1640)
+	assert(game.memory_age < 0)
 	await process_frame
 	await process_frame
 	snapshot("push")
+	for tick in 240:
+		assert(game.memory_age < 0)
+		walk(game,1,true)
+		if game.fall == 1:
+			break
+	assert(game.fall == 1 and game.memory_age == 0)
+	assert(game.memory_source == Vector2(game.GAP,game.GROUND))
+	walk(game,24,true)
+	assert(game.hero > game.GAP and game.memory_age > 0)
+	await process_frame
+	await process_frame
+	snapshot("memory-bottle")
+	walk(game,52,true)
+	assert(game.memory_age > game.MEMORY_FLIGHT+game.MEMORY_STAGGER and game.memory_age < game.MEMORY_END)
+	await process_frame
+	await process_frame
+	snapshot("memory-glow")
+	walk(game,58,true)
+	assert(game.memory_age == game.MEMORY_END)
 	game.reset_checkpoint()
 	assert(game.met and not game.filled and game.bottle == 1640 and game.hero == game.START_LAMP)
 	walk(game,750,true)
@@ -413,7 +434,7 @@ func check():
 			await process_frame
 			snapshot("paper0")
 	check_dismount(game,0)
-	assert(game.flight == -1 and game.delivered == 1)
+	assert(game.flight == -1 and game.delivered == 1 and game.memory_age < 0)
 	game.course_rng.seed = 1024
 	var previous_lane = -1.
 	for attempt in 4:
@@ -458,8 +479,14 @@ func check():
 			assert(game.dismount_buffer > 0 and not game.docked)
 			assert(game.delivered == 2 and game.flight == -1)
 			assert(game.glider.y < game.GROUND-155)
+			assert(game.memory_age == 0 and game.memory_source.is_equal_approx(Vector2(game.hero-45,game.GROUND-game.paper_height)))
 	for i in 65:
 		game.advance_room(1.0/60,0,false)
+		if i in [24,62]:
+			game.queue_redraw()
+			await process_frame
+			await process_frame
+			snapshot("memory-sheet-"+str(i))
 	assert(game.friend_x >= game.CHASMS[1].y and game.dropping == 0)
 	for i in 160:
 		game.advance_room(1.0/60,1,false)
@@ -706,6 +733,7 @@ func check():
 	var returning = false
 	var reached_gate = false
 	var lever_tested = false
+	var wrench_light = false
 	for frame in 3400:
 		var axis = 1
 		var action = false
@@ -726,6 +754,7 @@ func check():
 			if game.hero > x-140 and game.hero < x+60:
 				action = true
 				if not lever_tested and game.lever_pull > .45:
+					assert(game.memory_age < 0)
 					game.queue_redraw()
 					await process_frame
 					await process_frame
@@ -781,10 +810,17 @@ func check():
 			await process_frame
 			snapshot("lab-press")
 		game.advance_room(1.0/60,axis,action)
+		if not wrench_light and game.memory_age >= .4:
+			assert(absf(game.memory_source.x-game.LEVERS[0]) < 65)
+			wrench_light = true
+			game.queue_redraw()
+			await process_frame
+			await process_frame
+			snapshot("memory-wrench")
 		assert(((returning or was_grabbed) and game.lab_flash == 0) or game.hero >= old_x,"lab hit at "+str(old_x))
 		if game.hero >= game.room_lamp()-75:
 			break
-	assert(game.lab_saved and lever_tested and fan_landed and reached_gate and game.sensor_open == 1)
+	assert(game.lab_saved and lever_tested and wrench_light and fan_landed and reached_gate and game.sensor_open == 1)
 	for i in 80:
 		game.advance_room(1.0/60,0,false)
 	assert(not game.done and game.hero-game.camera > 1450)
@@ -806,7 +842,7 @@ func check():
 	game.friend_x = saved_friend_x
 	await run_city(game)
 	assert(game.hero == game.DOOR_STOP and game.door_time >= 0)
-	assert(game.rush_strength() == 0)
+	assert(game.rush_strength() == 0 and game.rush_seconds_left() > 0)
 	jump(game)
 	for i in 65:
 		game.advance_room(1.0/60,-1,true)
@@ -903,6 +939,22 @@ func check():
 	await process_frame
 	await process_frame
 	snapshot("whiteout")
+	assert(game.ending_time < game.SKETCH_START)
+	for i in 4:
+		var middle = game.SKETCH_START+.25+i*.5
+		game.advance_ending(middle-game.ending_time)
+		assert(game.sketch_index() == i and game.overlay.material == game.sketch_material)
+		assert(game.sketch_material.get_shader_parameter("ink_strength") == 1.)
+		game.queue_redraw()
+		await process_frame
+		await process_frame
+		snapshot("ending-sketch-"+str(i))
+	game.advance_ending(.25+game.SKETCH_FADE*.5)
+	assert(game.sketch_index() == 3 and is_equal_approx(game.sketch_material.get_shader_parameter("ink_strength"),.5))
+	game.queue_redraw()
+	await process_frame
+	await process_frame
+	snapshot("ending-sketch-fade")
 	game.phase = game.Phase.LIBRARY
 	game.skip_stage()
 	# Stop or reverse while the companion is over a pit.
@@ -1121,13 +1173,38 @@ func run_city(game):
 		for tick in 60:
 			game.advance_room(dt,0,false)
 		assert(game.city_rope < 0 and game.upper_step >= 0 and game.hero > r.x+2*r.z)
+	# The descent and the countdown both reset after missing the deadline.
+	game.reset_city(true)
+	for index in [18,19,20]:
+		assert(not game.tab_available(index))
+	game.hero = game.OFFER.x
+	game.altitude = game.OFFER.y/game.ACTOR_SCALE
+	game.advance_room(dt,0,false)
+	assert(game.offer_taken and game.memory_age == 0 and game.memory_source == game.offer_center())
+	for index in [18,19,20]:
+		assert(game.tab_available(index))
+	game.upper_step = -1
+	game.altitude = 0
+	game.toppled[2] = true
+	game.hero = game.CLOCK_APPROACH
+	game.advance_room(dt,0,false)
+	assert(game.rush_seconds_left() == 10)
+	for tick in 599:
+		game.advance_room(dt,0,false)
+	assert(game.rush_seconds_left() == 1 and game.timeout_left == 0)
+	game.advance_room(dt,0,false)
+	assert(game.rush_seconds_left() == 0 and game.timeout_left > 0)
+	for tick in 45:
+		game.advance_room(dt,1,false)
+	assert(game.hero < game.CITY_SAVE+30 and game.rush_start < 0 and not game.offer_taken and game.memory_age < 0)
+	assert(not game.tab_available(18) and game.door_time < 0)
 	game.reset_city(false)
 	game.reset_city(true)
 	for i in 400:
 		game.advance_room(dt,1,true)
 	var route_step = 0
 	var turns = game.OFFICE_STAIRS + game.ROOF_STAIRS
-	var shots = [1400,2370,2650,4200,4760,6890,7320,8160,9080,10540,10950,11800]
+	var shots = [1400,2370,2650,4200,4760,6890,7320,8160,9080,9330,10540,10950,11800]
 	var charge_shot = false
 	var pile_shot = false
 	var walked_on_paper = false

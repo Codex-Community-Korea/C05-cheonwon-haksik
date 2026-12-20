@@ -4,7 +4,10 @@ const CITY_SAVE = 5790.0
 const CLOCK_X = 11060.0
 const CLOCK_APPROACH = CLOCK_X-180
 const RUSH_SPEED = 390.0
+const RUSH_LIMIT = 10
+const TIMEOUT_FADE = .65
 var rush_start := -1.0
+var timeout_left := 0.0
 const FILE_PITS = [Vector2(1150,1910),Vector2(4350,5470),Vector2(6200,10260)]
 # Each file tab is a one-way landing. The final set unfolds from the reader.
 const BASE_TABS = [
@@ -184,6 +187,9 @@ func draw_city_tie(pivot:Vector2,grip:Vector2):
 	draw_polyline(knot,trim,2,true)
 	draw_set_transform(Vector2.ZERO)
 
+func offer_center() -> Vector2:
+	return Vector2(OFFER.x,GROUND-OFFER.y-78+sin(clock*2)*8)
+
 func draw_sky_course():
 	if camera < 4120:
 		return
@@ -209,16 +215,17 @@ func draw_sky_course():
 			var p = goal+Vector2(cos(i*4.1)*t*300,(.5-t)*340)
 			draw_circle(p,1+i%3,Color(CITY_LIGHT,sin(t*PI)))
 		if not offer_taken:
-			goal.y += sin(clock*2)*8
-			draw_rect(Rect2(goal-Vector2(30,19),Vector2(60,38)),CITY_LIGHT)
-			for side in [-1,1]:
-				draw_line(goal+Vector2(0,4),goal+Vector2(29*side,-18),FILE_EDGE,3,true)
-			draw_circle(goal+Vector2(0,4),5,FILE_INK)
+			draw_offer(offer_center()-Vector2(camera,0))
 		else:
 			draw_arc(goal,6+230*(1-offer_glow),0,TAU,64,Color(CITY_LIGHT,offer_glow),3,true)
-	if offer_taken and hero < DESKS[2]:
-		for i in 3:
-			halo(hero-camera+sin(clock*2+i*2)*38,GROUND-altitude*ACTOR_SCALE-83+i*18,32,32,Color(1,.85,.49,.72))
+
+func draw_offer(center:Vector2,zoom:=1.0):
+	draw_set_transform(center,0,Vector2.ONE*zoom)
+	draw_rect(Rect2(-Vector2(30,19),Vector2(60,38)),CITY_LIGHT)
+	for side in [-1,1]:
+		draw_line(Vector2(0,4),Vector2(29*side,-18),FILE_EDGE,3,true)
+	draw_circle(Vector2(0,4),5,FILE_INK)
+	draw_set_transform(Vector2.ZERO)
 
 func push_files(dt:float,pressed:bool):
 	for i in DESKS.size():
@@ -287,13 +294,27 @@ func draw_file_stack(i:int):
 		if charge > 0:
 			halo(bar.x+156*charge,bar.y+6,48,44,Color(1,.8,.46,.65))
 
+func rush_seconds_left() -> int:
+	if rush_start < 0:
+		return RUSH_LIMIT
+	return maxi(0,RUSH_LIMIT-floori(city_time-rush_start+.000001))
+
+func draw_rush_timer():
+	if timeout_left > 0:
+		draw_rect(Rect2(0,0,1920,1080),Color(.09,.025,.08,.42+.52*(1-timeout_left/TIMEOUT_FADE)))
+		caption("천원학식 마감",960,552,52,Color("ffb29b"))
+	elif rush_start >= 0 and absf(CLOCK_X-camera-960) > 780:
+		var seconds = rush_seconds_left()
+		var tint = Color("ff9389") if seconds <= 3 else CITY_LIGHT
+		draw_rect(Rect2(866,40,188,72),Color(.07,.055,.13,.84))
+		caption("00:%02d" % seconds,960,92,46,tint)
+
 func draw_deadline_clock():
 	var x = CLOCK_X-camera
 	if x < -200 or x > 2120:
 		return
 	var elapsed = maxf(0,city_time-rush_start) if rush_start >= 0 else 0.0
-	var remaining = maxi(0,60-floori(elapsed))
-	var digits = "%02d:%02d" % [remaining/60,remaining%60]
+	var digits = "00:%02d" % rush_seconds_left()
 	var y = GROUND-250
 	var light = CITY_LIGHT if rush_start < 0 else Color("ffb37c")
 	var pulse = sin(PI*minf(1,elapsed/1.2))
@@ -308,7 +329,7 @@ func draw_deadline_clock():
 	for i in 12:
 		var hand = Vector2.UP.rotated(i*TAU/12)
 		draw_line(dial+hand*24,dial+hand*28,light,2,true)
-	draw_line(dial,dial+Vector2.UP.rotated(elapsed*TAU/60)*23,light,4,true)
+	draw_line(dial,dial+Vector2.UP.rotated(elapsed*TAU/RUSH_LIMIT)*23,light,4,true)
 	draw_line(dial,dial+Vector2(12,-7),light,4,true)
 	draw_circle(dial,4,light)
 	caption(digits,x+37,y+46,69,light)
@@ -369,9 +390,11 @@ func draw_home_stretch():
 		draw_circle(Vector2(x,GROUND-14-twinkle*40),2,Color(CITY_LIGHT,.6*shine))
 
 func reset_city(retry:bool):
+	memory_age = -1
 	paper_landings.clear()
 	paper_wear.clear()
 	rush_start = -1
+	timeout_left = 0
 	release_pending = false
 	cable_landing = 0
 	if not retry:
@@ -436,7 +459,7 @@ func city_step(dt:float,previous:float,pressed:bool) -> bool:
 	city_time += dt
 	while not paper_landings.is_empty() and city_time-paper_landings[0].z >= PAPER_LIFETIME:
 		paper_landings.pop_front()
-	if rush_start < 0 and toppled[2] and hero >= CLOCK_APPROACH:
+	if rush_start < 0 and offer_taken and toppled[2] and hero >= CLOCK_APPROACH:
 		rush_start = city_time
 	blink += dt
 	file_burst = maxf(0,file_burst-dt)
@@ -489,9 +512,10 @@ func city_step(dt:float,previous:float,pressed:bool) -> bool:
 				landing = .32
 				break
 	offer_glow = maxf(0,offer_glow-dt)
-	if not offer_taken and absf(hero-OFFER.x) < 48 and altitude*ACTOR_SCALE >= OFFER.y-.1:
+	if not offer_taken and absf(hero-OFFER.x) < 48 and absf(altitude*ACTOR_SCALE-OFFER.y) <= 90:
 		offer_taken = true
 		offer_glow = 1
+		release_memory(offer_center(),CITY_LIGHT)
 	for pit in FILE_PITS:
 		if hero > pit.x and hero < pit.y and altitude == 0 and windup == 0:
 			dropping = .001
@@ -610,10 +634,11 @@ func draw_city():
 		draw_office_floor(left,pit.x-camera)
 		left = pit.y-camera
 		halo((pit.x+pit.y)*.5-camera,1000,870,360,Color(.53,.42,.83,.32))
-	draw_office_floor(left,1920)
-	draw_home_stretch()
-	draw_rush_wind()
-	draw_deadline_clock()
+	if offer_taken:
+		draw_office_floor(left,1920)
+		draw_home_stretch()
+		draw_rush_wind()
+		draw_deadline_clock()
 	draw_low_shutters()
 	draw_sky_course()
 	for i in FILE_TABS.size():
@@ -657,7 +682,8 @@ func draw_city():
 	if not admitted:
 		draw_rect(Rect2(4308-camera,GROUND-166+file_bridge*166,16,166*(1-file_bridge)),FILE_INK)
 	for i in DESKS.size():
-		draw_file_stack(i)
+		if offer_taken or DESKS[i] < OFFER.x:
+			draw_file_stack(i)
 	if file_burst > 0:
 		if shared_push:
 			for i in 7:
@@ -688,7 +714,7 @@ func draw_office_floor(a:float,b:float):
 
 func tab_available(i:int) -> bool:
 	if i < BASE_TABS.size():
-		return layers_left(i) > 0
+		return (offer_taken or BASE_TABS[i].x < OFFER.x) and layers_left(i) > 0
 	var n = i-BASE_TABS.size()
 	if n < OFFICE_STAIRS.size():
 		return toppled[1] and (n < 4 or pass_found)

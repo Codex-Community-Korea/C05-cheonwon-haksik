@@ -30,7 +30,12 @@ const TURN_END = 6.43
 const LAMP_ON = 6.72
 const BLOOM_START = LAMP_ON+.5
 const BLOOM_END = BLOOM_START+6.5
-const ENDING_CUT = BLOOM_END + .55
+const SKETCH_START = BLOOM_END + .25
+const SKETCH_DURATION = .5
+const SKETCH_CENTERS = [Vector2(480,270),Vector2(1440,810),Vector2(480,810),Vector2(1440,270)]
+const SKETCH_FADE = .38
+const ENDING_CUT = SKETCH_START + SKETCH_DURATION*4 + SKETCH_FADE
+var sketch_material := ShaderMaterial.new()
 var ending_time := -1.0
 var door_time := -1.0
 var door_friend_start := 0.0
@@ -89,6 +94,7 @@ func setup_opening():
 	overlay.size = SCREEN.size
 	overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	overlay.z_index = 5
+	sketch_material.shader = preload("res://game/memory_sketch.gdshader")
 	shade.shader = Shader.new()
 	shade.shader.code = """
 shader_type canvas_item;
@@ -112,7 +118,7 @@ void fragment(){
 	if(whiteout >= 0.){
 		float radius = mix(-530.,2360.,whiteout);
 		float light = 1.-smoothstep(radius-530.,radius+530.,lamp_distance);
-		COLOR = vec4(mix(c,vec3(.77,.76,.74),light),1.);
+		COLOR = vec4(mix(c,vec3(1.),light),1.);
 	}else if(reveal >= 0.){
 		float d = length((UV-bulb)*vec2(1920.,1080.));
 		float front = mix(-100.,2350.,reveal);
@@ -181,6 +187,7 @@ func skip_stage():
 	reset_lab(false)
 	reset_city(false)
 	ending_time = -1.0
+	overlay.material = shade
 	shade.set_shader_parameter("whiteout",-1.0)
 	door_time = -1.0
 	door_depth = 0
@@ -305,6 +312,7 @@ func advance_passage(dt):
 		if DisplayServer.get_name() != "headless":
 			shade.set_shader_parameter("previous_scene",ImageTexture.create_from_image(get_viewport().get_texture().get_image()))
 		phase = next_stage()
+		memory_age = -1
 		if phase == Phase.CITY:
 			reset_city(false)
 		passage_time = 0
@@ -351,6 +359,12 @@ func advance_door(dt):
 	advance_friend_pose(dt,distance)
 
 func advance_room(dt,axis,action,vertical:=0.0):
+	advance_memory(dt)
+	if phase == Phase.CITY and timeout_left > 0:
+		timeout_left = maxf(0,timeout_left-dt)
+		if timeout_left == 0:
+			reset_city(true)
+		return
 	if phase == Phase.CITY and dropping > 0:
 		dropping += dt
 		if dropping > .35:
@@ -397,8 +411,13 @@ func advance_room(dt,axis,action,vertical:=0.0):
 	if phase == Phase.CITY:
 		limit = DOOR_CONTACT if door_depth == 1 else DOOR_STOP
 	hero = clampf(hero+speed*dt,90,limit)
-	if phase == Phase.CITY and city_step(dt,previous_height,pressed):
-		return
+	if phase == Phase.CITY:
+		if city_step(dt,previous_height,pressed):
+			return
+		if door_time < 0 and hero < DOOR_STOP and rush_seconds_left() == 0:
+			speed = 0
+			timeout_left = TIMEOUT_FADE
+			return
 	if phase == Phase.LAB and lab_step(dt,before,action,previous_height,axis):
 		return
 	if phase == Phase.LIBRARY:
@@ -548,6 +567,24 @@ func advance_intro(dt,axis,action):
 	motion.advance(dt,absf(hero-before),absf(hero-before)/dt,false,altitude>0)
 	queue_redraw()
 
+func sketch_index() -> int:
+	return mini(SKETCH_CENTERS.size()-1,floori((ending_time-SKETCH_START)/SKETCH_DURATION))
+
+func draw_ending_sketch():
+	actor.visible = false
+	draw_rect(SCREEN,Color.WHITE)
+	for index in range(sketch_index()+1):
+		var center = SKETCH_CENTERS[index]
+		match index:
+			0:
+				draw_push_bottle(center+Vector2(0,BOTTLE_HEIGHT*1.1),2.2)
+			1:
+				draw_sheet(center,-.13,false,3.2,.65)
+			2:
+				draw_wrench_tool(center-Vector2.from_angle(-.65)*110,-.65,3.9)
+			3:
+				draw_offer(center,5.8)
+
 func advance_ending(dt):
 	var previous = ending_time
 	if altitude <= 0:
@@ -561,6 +598,12 @@ func advance_ending(dt):
 		audio.cue("alarm",-10.,.65,2.78)
 	if previous < ENDING_CUT and ending_time >= ENDING_CUT:
 		get_tree().change_scene_to_file("res://epilouge/ending.tscn")
+		return
+	if ending_time >= SKETCH_START:
+		overlay.material = sketch_material
+		var strength = 1.-smoothstep(ENDING_CUT-SKETCH_FADE,ENDING_CUT,ending_time)
+		sketch_material.set_shader_parameter("progress",(ending_time-SKETCH_START)/SKETCH_DURATION)
+		sketch_material.set_shader_parameter("ink_strength",strength)
 		return
 	advance_jump(dt)
 	var old = hero
@@ -698,6 +741,9 @@ func draw_facade(home:bool):
 	draw_set_transform(Vector2.ZERO)
 
 func _draw():
+	if ending_time >= SKETCH_START:
+		draw_ending_sketch()
+		return
 	if phase in [Phase.LIBRARY, Phase.LAB, Phase.CITY]:
 		var scroll = clampf(2*camera/(room_width()-1920)-1,-1,1)
 		draw_vista(phase-Phase.LIBRARY,scroll,clock)
@@ -724,6 +770,8 @@ func _draw():
 		else:
 			draw_friend()
 		draw_hero(smoothstep(TURN_START,TURN_END,ending_time),blocked_hand(),door_reaction())
+		if phase == Phase.CITY and door_time < 0:
+			draw_rush_timer()
 		return
 	if phase==Phase.SPRING:
 		super()

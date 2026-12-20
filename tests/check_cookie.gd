@@ -10,9 +10,22 @@ func check():
 	quit()
 
 func check_version(version):
-	change_scene_to_file("res://epilouge/ending.tscn")
+	if version == 1:
+		change_scene_to_file("res://game/spring.tscn")
+		await scene_changed
+		var game = current_scene
+		game.set_physics_process(false)
+		game.phase = game.Phase.CITY
+		game.ending_time = game.BLOOM_END
+		for i in 4:
+			game.advance_ending(.5)
+			assert(game.sketch_index() == i and current_scene == game)
+		game.advance_ending(.26+game.SKETCH_FADE)
+	else:
+		change_scene_to_file("res://epilouge/ending.tscn")
 	await scene_changed
 	var end = current_scene
+	assert(end.scene_file_path == "res://epilouge/ending.tscn" and end.index == 0)
 	end.cookie_version = version
 	end.set_process(false)
 	var music = end.audio.voices.ending
