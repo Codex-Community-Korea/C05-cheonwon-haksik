@@ -16,15 +16,20 @@ const SPRING_REVEAL_TIME = 4.2
 const ROOM_LENGTH = 13100.0
 const ROOM_SPEED = {Phase.LIBRARY: 300, Phase.LAB: 260, Phase.CITY: 230}
 const ROOM_EXIT = ROOM_LENGTH - 335.0
+const FRIEND_WAIT_X = ROOM_EXIT+46.0
 const DOOR_STOP = ROOM_EXIT - 165.0
-const DOOR_HALF_WIDTH = 43.0
-const DOOR_CONTACT = ROOM_EXIT - DOOR_HALF_WIDTH - 12.0
+const HOME_EXIT = 272.0
+const LEAF_WIDTH = 64.0
+const DOOR_CONTACT = ROOM_EXIT - 36.0
 const FINAL_LAMP = DOOR_STOP - 155.0
-const TURN_START = .65
-const TURN_END = 1.45
-const LAMP_ON = 1.65
-const BLOOM_START = 2.15
-const BLOOM_END = 8.65
+const KNOCKS = [2.13,2.39,2.62,3.06,3.28,3.48,3.67]
+const GASP_AT = 1.03
+const STEP_BACK = 34.
+const TURN_START = 5.45
+const TURN_END = 6.43
+const LAMP_ON = 6.72
+const BLOOM_START = LAMP_ON+.5
+const BLOOM_END = BLOOM_START+6.5
 const ENDING_CUT = BLOOM_END + .55
 var ending_time := -1.0
 var door_time := -1.0
@@ -52,6 +57,9 @@ func room_width() -> float:
 func room_lamp() -> float:
 	return room_width()-335
 
+func city_handhold(companion:bool) -> bool:
+	return phase == Phase.CITY and super(companion)
+
 func surface_y(wx:float) -> float:
 	if phase == Phase.LIBRARY:
 		return library_floor(wx)
@@ -70,6 +78,11 @@ func surface_y(wx:float) -> float:
 
 func _ready():
 	super()
+	setup_opening()
+
+func setup_opening():
+	audio.cue("theme",0.,1.2)
+	audio.cue("wind",0.,1.5)
 	hero = 240
 	carrying_lantern = true
 	friend_x = POST-22
@@ -163,6 +176,8 @@ func skip_stage():
 	if fade == 0:
 		phase = next_stage()
 	reset_library()
+	if phase != Phase.ROAD:
+		audio.fade("wind",1.)
 	reset_lab(false)
 	reset_city(false)
 	ending_time = -1.0
@@ -187,7 +202,64 @@ func skip_stage():
 	held = Input.is_key_pressed(KEY_E)
 	queue_redraw()
 
+var glass_stage := -1
+var glass_time := -1.0
+var second_bottle := false
+const THROW_DURATION = 1.15
+
+func advance_glass(dt:float):
+	if glass_stage != phase:
+		glass_stage = phase
+		second_bottle = false
+		glass_time = -1.
+	if fade > 0 or preview >= 0 or phase not in [Phase.SPRING,Phase.LAB]:
+		return
+	if phase == Phase.SPRING and not second_bottle and hero >= 1220 and glass_time > THROW_DURATION+.9:
+		second_bottle = true
+		glass_time = 0.
+	if glass_time < 0:
+		if hero < 470:
+			return
+		glass_time = 0.
+	var previous = glass_time
+	glass_time += dt
+	if previous < THROW_DURATION and glass_time >= THROW_DURATION:
+		audio.cue("glass")
+
+func draw_glass_throw():
+	if glass_stage != phase or glass_time < 0 or glass_time > THROW_DURATION+.64:
+		return
+	var flask = phase == Phase.LAB
+	var target = 1010. if flask else (1860. if second_bottle else 1090.)
+	var floor_y = surface_y(target)
+	var t = glass_time/THROW_DURATION
+	if t < 1.:
+		var arc = 495. if second_bottle else 860.
+		var center = Vector2(target+955*(1.-t),floor_y-28-195*(1.-t)-arc*t*(1.-t))
+		var angle = -t*TAU*1.36
+		if flask:
+			var base = center+Vector2(0,30).rotated(angle)
+			lab_flask(base.x,base.y,.84,angle)
+		else:
+			draw_set_transform(center-Vector2(camera,0),angle)
+			draw_rect(Rect2(-6,-41,12,32),Color("18332d"))
+			draw_rect(Rect2(-8,-42,16,5),Color("b99c69"))
+			draw_circle(Vector2(0,-10),13,Color("18332d"))
+			draw_rect(Rect2(-13,-10,26,48),Color("18332d"))
+			draw_rect(Rect2(-12,0,24,21),Color("ccc4a2"))
+			draw_line(Vector2(-8,-16),Vector2(-8,31),Color(1,1,1,.4),2,true)
+			draw_set_transform(Vector2.ZERO)
+		return
+	var age = (glass_time-THROW_DURATION)/.64
+	for i in 16:
+		var u = minf(1.,age*(1.+.12*(i%5)))
+		var offset = Vector2((i-8)*15*u,-(96+42*(i%6))*u*(1.-u))
+		draw_set_transform(Vector2(target-camera,floor_y-3)+offset,i+u*9)
+		draw_colored_polygon(PackedVector2Array([Vector2(-5,-3),Vector2(6,0),Vector2(-2,4)]),Color(.72,.94,.85,1.-age))
+	draw_set_transform(Vector2.ZERO)
+
 func _physics_process(dt):
+	advance_glass(dt)
 	if done:
 		advance_passage(dt)
 		return
@@ -262,15 +334,19 @@ func advance_passage(dt):
 
 func advance_door(dt):
 	door_time += dt
+	if door_time-dt < 1.74 and door_time >= 1.74:
+		audio.cue("door")
 	jump_buffer = 0
 	windup = 0
 	advance_jump(dt)
 	motion.advance(dt,0,0,false,altitude>0)
 	var old = friend_x
-	var walk = clampf((door_time-.25)/1.95,0,1)
-	friend_x = lerpf(door_friend_start,ROOM_EXIT,smoothstep(0,1,walk))
-	# Finish the walk and settle into idle before receding into the light.
-	door_depth = smoothstep(2.4,4.15,door_time)
+	var approach = smoothstep(.15,1.68,door_time)
+	friend_x = lerpf(door_friend_start,ROOM_EXIT-32,approach)
+	friend_x += LEAF_WIDTH*smoothstep(1.74,2.52,door_time)
+	friend_x += (FRIEND_WAIT_X-ROOM_EXIT-32)*smoothstep(2.38,2.95,door_time)
+	friend_face = -1 if door_time >= 3.43 else 1
+	door_depth = smoothstep(2.38,4.15,door_time)
 	var distance = absf(friend_x-old)
 	advance_friend_pose(dt,distance)
 
@@ -335,6 +411,8 @@ func advance_room(dt,axis,action,vertical:=0.0):
 		camera = lerpf(camera,clampf(hero-740,0,room_width()-1920),1-exp(-dt*5))
 		if hero >= DOOR_CONTACT:
 			ending_time = 0
+			audio.fade("theme",1.8)
+			audio.cue("suspense")
 			speed = 0
 			slide_left = 0
 			jump_buffer = 0
@@ -375,7 +453,9 @@ func advance_intro(dt,axis,action):
 	var before = hero
 	match phase:
 		Phase.EXIT:
-			hero = 240+196*smoothstep(.45,2.1,elapsed)
+			if elapsed-dt < .42 and elapsed >= .42:
+				audio.cue("door")
+			hero = 240+LEAF_WIDTH*smoothstep(.42,1.12,elapsed)+132*smoothstep(.98,2.1,elapsed)
 			if elapsed>=2.65:
 				start_road()
 		Phase.ROAD:
@@ -421,6 +501,7 @@ func advance_intro(dt,axis,action):
 					chime(523)
 				elif met and hero>=POST-120:
 					phase = Phase.LIGHT
+					audio.fade("wind",2.4)
 					elapsed = 0
 					departure_camera = camera
 					departure_hero = hero
@@ -469,12 +550,23 @@ func advance_intro(dt,axis,action):
 
 func advance_ending(dt):
 	var previous = ending_time
-	ending_time += dt
+	if altitude <= 0:
+		ending_time += dt
+	for i in KNOCKS.size():
+		if previous < KNOCKS[i] and ending_time >= KNOCKS[i]:
+			audio.knock(i)
+	if previous < GASP_AT-.02 and ending_time >= GASP_AT-.02:
+		audio.cue("male_gasp")
+	if previous < ENDING_CUT-3. and ending_time >= ENDING_CUT-3.:
+		audio.cue("alarm",-10.,.65,2.78)
 	if previous < ENDING_CUT and ending_time >= ENDING_CUT:
 		get_tree().change_scene_to_file("res://epilouge/ending.tscn")
 		return
 	advance_jump(dt)
-	motion.advance(dt,0,0,false,altitude>0)
+	var old = hero
+	var flinch = smoothstep(GASP_AT,GASP_AT+.24,ending_time)*(1.-smoothstep(1.54,1.94,ending_time))
+	hero = DOOR_CONTACT-15.*flinch-STEP_BACK*smoothstep(4.06,4.74,ending_time)
+	motion.advance(dt,hero-old,(hero-old)/dt,false,altitude>0)
 	if ending_time >= (TURN_START+TURN_END)*.5:
 		face = -1
 	if previous < LAMP_ON and ending_time >= LAMP_ON:
@@ -485,32 +577,125 @@ func advance_ending(dt):
 		shade.set_shader_parameter("bulb",Vector2(FINAL_LAMP-camera,MIRROR_Y)/SCREEN.size)
 		shade.set_shader_parameter("whiteout",smoothstep(BLOOM_START,BLOOM_END,ending_time))
 
-func draw_dining_door():
-	var x = ROOM_EXIT-camera
-	if x > SCREEN.size.x+480:
+func door_opening(home:bool) -> float:
+	if home:
+		return smoothstep(.42,1.12,elapsed)*(1.-smoothstep(1.75,2.5,elapsed)) if phase == Phase.EXIT else 0.
+	return smoothstep(1.74,2.52,door_time)*(1.-smoothstep(2.97,4.04,door_time))
+
+# The free edge travels right in profile. Both actors use that same point for the palm.
+func door_hand(home:bool) -> Vector2:
+	var weight = smoothstep(.03,.42,elapsed)*(1.-smoothstep(.91,1.26,elapsed)) if home else smoothstep(1.31,1.74,door_time)*(1.-smoothstep(2.31,2.64,door_time))
+	return Vector2((HOME_EXIT if home else ROOM_EXIT)-camera+LEAF_WIDTH*door_opening(home),weight)
+
+func knock_force() -> float:
+	var strike = 0.
+	for hit in KNOCKS:
+		var t = ending_time-hit
+		strike = maxf(strike,smoothstep(-.082,0.,t)*(1.-smoothstep(.025,.117,t)))
+	return strike
+
+func raised_fist() -> float:
+	return smoothstep(1.65,2.,ending_time)*(1.-smoothstep(3.83,4.24,ending_time))
+
+func blocked_hand() -> Vector2:
+	var push = smoothstep(.05,.42,ending_time)*(1.-smoothstep(.93,1.13,ending_time))
+	var raised = raised_fist()
+	return Vector2(ROOM_EXIT-camera-5-22*raised*(1.-knock_force()),maxf(push,raised))
+
+func door_reaction() -> Vector3:
+	var t = ending_time-GASP_AT
+	var recoil = smoothstep(0.,.14,t)*(1.-smoothstep(.34,.76,t))
+	var glance = smoothstep(4.26,4.72,ending_time)*(1.-smoothstep(5.,5.44,ending_time))
+	return Vector3(raised_fist(),recoil,glance+knock_force()*1.45)
+
+func draw_entry(home:bool):
+	var x = (HOME_EXIT if home else ROOM_EXIT)-camera
+	if x < -180 or x > 2160:
 		return
-	var door = Rect2(x-DOOR_HALF_WIDTH,GROUND-150,DOOR_HALF_WIDTH*2,150)
-	var dim = smoothstep(0,1.6,ending_time)
-	var threshold = smoothstep(.35,1.85,ending_time)
-	var distance = ROOM_EXIT-hero
-	var light = 1.-smoothstep(450,1300,distance)
-	var reveal = 1.-smoothstep(235,940,distance)
-	var glow = light*(.69+.035*sin(clock*2))*(1.-threshold)
-	var gold = Color(1,.80,.59,.32*glow)
-	halo(x,GROUND,450,90,gold)
-	halo(x,GROUND-65,405,365,Color(1,.74,.53,.23*glow))
-	var spill = PackedVector2Array([Vector2(door.position.x,GROUND),door.end,
-		Vector2(x+95,GROUND+150),Vector2(x-155,GROUND+150)])
-	draw_polygon(spill,PackedColorArray([gold,gold,Color(gold,0),Color(gold,0)]))
-	var top = Color(.78,.67,.62,.90*reveal).lerp(Color("111526"),dim)
-	var bottom = Color(.95,.84,.68,.96*reveal).lerp(Color("44384b"),threshold)
-	draw_polygon(PackedVector2Array([door.position,Vector2(door.end.x,door.position.y),
-		door.end,Vector2(door.position.x,GROUND)]),PackedColorArray([top,top,bottom,bottom]))
-	halo(x,GROUND-60,230,265,Color(1,.88,.68,.18*glow))
-	for i in 14:
-		var age = fposmod(i*.618+clock*.14,1.)
-		var px = x+sin(i*13.7+age)*78
-		draw_circle(Vector2(px,GROUND-age*175),1+i%3,Color(1,.93,.72,glow*sin(PI*age)))
+	var side = -1. if home else 1.
+	var opened = door_opening(home)
+	var strength = 1. if home else 1.-smoothstep(.42,1.55,ending_time)
+	var warm = Color("efefef") if home else Color("ffdb9c")
+	var dark = Color("171717") if home else Color("201f32")
+	var light = (.33+.67*opened)*strength
+	# Recess behind the side wall, with light spilling along the ground.
+	draw_rect(Rect2(x if not home else x-92,GROUND-155,92,155),dark)
+	halo(x+side*45,GROUND-67,252,262,Color(warm,.63*light))
+	halo(x-side*28,GROUND,355,55,Color(warm,.49*light))
+	var spill = PackedVector2Array([Vector2(x+side*66,GROUND),Vector2(x-side*48,GROUND),
+		Vector2(x-side*213,GROUND+70),Vector2(x-side*16,GROUND+70)])
+	draw_polygon(spill,PackedColorArray([Color(warm,.30*light),Color(warm,.21*light),Color(warm,0),Color(warm,0)]))
+	var edge = x+LEAF_WIDTH*opened
+	var shade = dark.lerp(warm,.31*strength)
+	# Closed, only the vertical edge is visible. The leaf swings away from the viewer.
+	if opened > .001:
+		var a = Vector2(x,GROUND-150)
+		var b = Vector2(edge,GROUND-150+8*opened)
+		var c = Vector2(edge,GROUND-8*opened)
+		var d = Vector2(x,GROUND)
+		draw_polygon(PackedVector2Array([a,b,c,d]),PackedColorArray([dark,shade,shade,dark]))
+		draw_line(a,b,Color(warm,.36*strength),2,true)
+	draw_line(Vector2(edge,GROUND-150+8*opened),Vector2(edge,GROUND-8*opened),dark,7)
+	draw_line(Vector2(edge-3,GROUND-148+8*opened),Vector2(edge-3,GROUND-8*opened),Color(warm,strength),2)
+	draw_line(Vector2(edge-6,GROUND-65),Vector2(edge-6,GROUND-55),warm.lerp(dark,1.-strength),3)
+
+func draw_entry_shadow():
+	var dim = smoothstep(.42,1.54,ending_time)
+	if dim <= 0:
+		return
+	var x = ROOM_EXIT-camera
+	var top = Color(.009,.008,.018,dim)
+	var bottom = Color(.018,.014,.027,dim)
+	draw_polygon(PackedVector2Array([Vector2(x-4,GROUND-150),Vector2(x+92,GROUND-150),
+		Vector2(x+92,GROUND),Vector2(x-4,GROUND)]),PackedColorArray([top,top,bottom,bottom]))
+
+func draw_facade(home:bool):
+	var x = (HOME_EXIT if home else ROOM_EXIT)-camera
+	if x < -180 or x > 2160:
+		return
+	# Mirror the architecture, keeping both walks left-to-right.
+	draw_set_transform(Vector2(x,GROUND),0,Vector2(-1 if home else 1,1))
+	var wall = Color("292929") if home else Color("302e44")
+	var trim = Color("141414") if home else Color("1d1c31")
+	var stone = Color("444444") if home else Color("514960")
+	var glow_color = Color("bababa") if home else Color("e4bc89")
+	var roof = -287 if home else -462
+	draw_rect(Rect2(0,roof,440,-roof-150),wall)
+	draw_rect(Rect2(90,-151,350,152),wall)
+	for y in range(roof+12,0,18):
+		var start = 93 if y > -150 else 3
+		draw_line(Vector2(start,y),Vector2(440,y),Color(trim,.43),1)
+		for col in 6:
+			var bx = start+col*65+(int(y/18)&1)*32
+			draw_line(Vector2(bx,y),Vector2(bx,y+17),Color(trim,.32),1)
+	if home:
+		draw_rect(Rect2(222,roof-108,37,89),wall)
+		draw_rect(Rect2(217,roof-112,47,9),trim)
+		draw_colored_polygon(PackedVector2Array([Vector2(-24,roof),Vector2(161,roof-104),Vector2(346,roof)]),trim)
+		draw_line(Vector2(-24,roof),Vector2(161,roof-104),stone,6,true)
+	else:
+		draw_rect(Rect2(26,roof-34,409,34),wall)
+		draw_rect(Rect2(-15,roof-11,450,12),Color("b6adbd"))
+	for y in range(roof,-245,150):
+		draw_rect(Rect2(-7,y,448,9),trim)
+		draw_rect(Rect2(-8,y,448,2),stone)
+		for col in 3:
+			var wx = 34+col*103
+			draw_rect(Rect2(wx-5,y+26,73,83),trim)
+			for pane in 4:
+				var lit = (col+int(y/150)+pane)%3 != 0
+				var glass = glow_color if lit else stone
+				draw_rect(Rect2(wx+(pane%2)*33,y+31+int(pane/2)*37,29,33),glass.darkened(.23 if pane>1 else .07))
+			draw_rect(Rect2(wx-10,y+107,83,6),stone)
+	draw_rect(Rect2(90,-153,12,153),trim)
+	draw_rect(Rect2(106,-23,334,23),trim)
+	draw_rect(Rect2(-33,-162,185,13),trim)
+	draw_rect(Rect2(-35,-165,190,4),stone if home else Color("bdb4c6"))
+	draw_rect(Rect2(-18,-150,64,3),glow_color)
+	draw_rect(Rect2(143,-121,105,78),trim)
+	for col in 3:
+		draw_rect(Rect2(149+col*32,-115,28,65),glow_color.darkened(.26))
+	draw_set_transform(Vector2.ZERO)
 
 func _draw():
 	if phase in [Phase.LIBRARY, Phase.LAB, Phase.CITY]:
@@ -519,25 +704,31 @@ func _draw():
 		if phase == Phase.CITY:
 			draw_city()
 			lamp(FINAL_LAMP,ending_time >= LAMP_ON)
-			draw_dining_door()
+			draw_entry(false)
 		else:
 			if phase == Phase.LIBRARY:
 				draw_library()
 			elif phase == Phase.LAB:
 				draw_lab()
+				draw_glass_throw()
 			lamp(room_lamp(),done)
 		lamp(START_LAMP,blink < .2 or blink > .4)
 		if phase == Phase.LAB:
 			draw_lab_friend()
-		elif door_depth < 1:
-			draw_friend(door_depth,city_friend_crouch() if phase == Phase.CITY else 0.0)
-			if door_depth > 0:
-				var veil = sin(door_depth*PI)
-				halo(ROOM_EXIT-camera,GROUND-48,132,189,Color(1,.86,.65,.38*veil))
-		draw_hero(smoothstep(TURN_START,TURN_END,ending_time))
+		elif phase == Phase.CITY:
+			var turn = smoothstep(3.08,3.78,door_time)
+			if ending_time < 1.54:
+				draw_friend(city_friend_crouch(),door_hand(false),turn)
+			draw_entry_shadow()
+			draw_facade(false)
+		else:
+			draw_friend()
+		draw_hero(smoothstep(TURN_START,TURN_END,ending_time),blocked_hand(),door_reaction())
 		return
 	if phase==Phase.SPRING:
 		super()
+		if preview < 0:
+			draw_glass_throw()
 		return
 	actor.visible = false
 	draw_rect(SCREEN,Color.BLACK)
@@ -550,8 +741,7 @@ func _draw():
 	shade.set_shader_parameter("dim",smoothstep(2.85,TRANSITION_TIME,elapsed)*.2 if lit else 0.0)
 	road(light,lit)
 
-func road(light,lit):
-	var x = hero-camera
+func draw_street(light):
 	halo(light.x,light.y-60,1100,930,Color(.65,.65,.65))
 	for i in 38:
 		var u = i*96-camera
@@ -559,7 +749,7 @@ func road(light,lit):
 		draw_rect(Rect2(u+20,725,32,48),Color("373737"))
 	for i in 10:
 		var u = i*370-camera
-		if absf(i*370-POST)<190:
+		if i < 2 or absf(i*370-POST)<190:
 			continue
 		line(Vector2(u,850),Vector2(u+4,477),11,NIGHT)
 		for j in 5:
@@ -570,12 +760,11 @@ func road(light,lit):
 	for i in range(1,ROAD_GAPS.size()):
 		draw_ruin(i)
 	draw_road_platform(ROAD_GAPS[-1].y,POST+1920)
-	var door = 206-camera
-	draw_rect(Rect2(door-44,675,120,169),NIGHT)
-	draw_rect(Rect2(door-39,680,110,164),Color("555555"))
-	var gap = smoothstep(0,.55,elapsed)*(1-smoothstep(1.08,1.82,elapsed)) if phase==Phase.EXIT else 0.0
-	draw_rect(Rect2(door-39,680,110*gap,164),Color("dedede"))
-	draw_circle(Vector2(door+55,766),5,Color.WHITE)
+	draw_entry(true)
+
+func road(light,lit):
+	var x = hero-camera
+	draw_street(light)
 	if lit:
 		halo(POST-camera,FLOOR-203,615,615,Color(1,1,1,smoothstep(0,2.7,elapsed)))
 	halo(light.x,light.y,165,155,Color(1,1,1,.82))
@@ -587,7 +776,13 @@ func road(light,lit):
 		draw_friend()
 	else:
 		draw_phone_pose(.16)
-	draw_hero()
+	draw_hero(0,door_hand(true) if phase == Phase.EXIT else Vector2.ZERO)
+	if phase == Phase.EXIT:
+		# Draw the head in the same canvas pass so the panel covers the whole actor.
+		actor.visible = false
+		draw_set_transform_matrix(actor.transform)
+		draw_texture_rect(profile_texture,Rect2(actor.offset,Vector2(HEAD_REGION.size)),false)
+		draw_set_transform(Vector2.ZERO)
 	var grip = lantern_hand.lerp(Vector2(lantern_ground_x-camera,FLOOR-28),smoothstep(1.05,1.25,elapsed)) if lantern_placed else lantern_hand
 	light = grip+Vector2(0,16)
 	if lantern_placed and elapsed>=1.25:
@@ -599,6 +794,7 @@ func road(light,lit):
 	draw_rect(Rect2(light-Vector2(5,7),Vector2(10,14)),Color.WHITE)
 	if not lantern_released:
 		draw_circle(lantern_hand,3.0,NIGHT)
+	draw_facade(true)
 	for i in 60:
 		draw_circle(Vector2(fposmod(i*127-camera*.82,1920),fposmod(i*71+clock*12,560)+450),1.6,Color.WHITE)
 	if phase==Phase.ROAD:

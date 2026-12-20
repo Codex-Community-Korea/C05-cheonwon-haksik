@@ -242,9 +242,12 @@ var actor := Sprite2D.new()
 var key_white := ShaderMaterial.new()
 
 const HEAD_REGION = Rect2i(508,218,248,212)
-var friend_profile: ImageTexture
+var profile_texture: ImageTexture
+
+var audio = preload("res://game_audio.gd").new()
 
 func _ready():
+	add_child(audio)
 	var source = HERO_IDLE.get_image()
 	if source.is_compressed():
 		source.decompress()
@@ -254,8 +257,8 @@ func _ready():
 		for x in profile.get_width():
 			var c = profile.get_pixel(x,y)
 			var mask = 1.-smoothstep(.94,.99,minf(c.r,minf(c.g,c.b)))
-			profile.set_pixel(x,y,Color(0,0,0,c.a*mask))
-	friend_profile = ImageTexture.create_from_image(profile)
+			profile.set_pixel(x,y,Color(c,c.a*mask))
+	profile_texture = ImageTexture.create_from_image(profile)
 	var fabric = JACKET.get_image()
 	fabric.convert(Image.FORMAT_RGBA8)
 	var black = fabric.duplicate()
@@ -306,6 +309,9 @@ void fragment(){
 	glow.gradient.colors = PackedColorArray([Color.WHITE,Color(1,1,1,.58),Color(1,1,1,.2),Color.TRANSPARENT])
 
 func chime(hz:float):
+	if hz == 130:
+		audio.cue("fall")
+		return
 	var sound = AudioStreamWAV.new()
 	sound.format = AudioStreamWAV.FORMAT_16_BITS
 	sound.mix_rate = 22050
@@ -776,21 +782,36 @@ func braced_arm(shoulder:Vector2,target:Vector2,upper_length:=42.0,lower_length:
 	var elbow = shoulder+direction*along+direction.orthogonal()*bend
 	return PackedVector2Array([elbow,shoulder+direction*distance])
 
-func draw_hero(turn := 0.0):
+# Solve to the fingertips, keeping the wrist on the forearm axis.
+func door_arm(shoulder:Vector2,palm:Vector2,elbow:Vector2,wrist:Vector2,weight:float):
+	var delta = palm-shoulder
+	var distance = clampf(delta.length(),18.,74.9)
+	var direction = delta.normalized()
+	var along = (distance*distance+36.*36.-39.*39.)/(2.*distance)
+	var bend = sqrt(maxf(0.,36.*36.-along*along))
+	var upper = direction*along+Vector2(-direction.y,direction.x)*bend
+	var lower = direction*distance-upper
+	var a = lerp_angle((elbow-shoulder).angle(),upper.angle(),weight)
+	var b = lerp_angle((wrist-elbow).angle(),lower.angle(),weight)
+	var joint = shoulder+Vector2.from_angle(a)*lerpf(shoulder.distance_to(elbow),36.,weight)
+	var cuff = joint+Vector2.from_angle(b)*lerpf(elbow.distance_to(wrist),31.,weight)
+	return PackedVector2Array([joint,cuff])
+
+func draw_hero(turn := 0.0, hand_push := Vector2.ZERO, reaction := Vector3.ZERO):
 	var pose_altitude = 0.0 if upper_step >= 0 or standing_on_box else altitude
 	var p = motion.pose(clock,effort,windup,landing,pose_altitude,lift)
 	var origin = Vector2(hero-camera,surface_y(hero)-altitude*ACTOR_SCALE+2300*dropping*dropping)
-	draw_runner(p,origin,pose_altitude,turn)
+	draw_runner(p,origin,pose_altitude,turn,false,0.,hand_push,reaction)
 
 func city_handhold(_companion:bool) -> bool:
 	return false
 
-func draw_runner(p,origin,pose_altitude,turn,companion:=false,crouch:=0.0,depth:=0.0):
+func draw_runner(p,origin,pose_altitude,turn,companion:=false,crouch:=0.0,hand_push:=Vector2.ZERO,reaction:=Vector3.ZERO):
 	var rig = friend_rig if companion else motion
 	var facing = friend_face if companion else face
-	var shade_body = Color(0,0,0,1.-smoothstep(.05,.97,depth))
+	var shade_body = Color.BLACK
 	var pivot = sin(PI*turn)
-	var scale_xy = Vector2(facing*(1.-.24*pivot),1)*ACTOR_SCALE*(1.-depth*.16)
+	var scale_xy = Vector2(facing*(1.-.24*pivot),1)*ACTOR_SCALE
 	if not companion:
 		halo(origin.x,surface_y(hero),(144+altitude*.32)*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58-altitude*.0024))
 		actor.visible = true
@@ -823,7 +844,9 @@ func draw_runner(p,origin,pose_altitude,turn,companion:=false,crouch:=0.0,depth:
 	var tilt = clampf((p[7].x-hip.x)*.006,-.1,.18)+brace*(-.32 if pulling_box else .14)
 	tilt = lerpf(tilt,-.58 + .86*(1.-smoothstep(.08,.33,remaining)),slide)
 	tilt = lerpf(tilt,.12-.48*bank-.18*bank_speed,surf)
-	var neck = hip+Vector2(0,-57).rotated(tilt)
+	tilt += hand_push.y*(.16 if not companion and not carrying_lantern else .075)
+	tilt += -.28*reaction.y+.12*reaction.z-.1*reaction.x
+	var neck = hip+Vector2(0,-57-4*reaction.y).rotated(tilt)
 	var jump = 1.0 if pose_altitude>0 or windup>0 else landing/.32
 	if companion:
 		jump = 1. if pose_altitude>0 else friend_landing/.32
@@ -831,7 +854,7 @@ func draw_runner(p,origin,pose_altitude,turn,companion:=false,crouch:=0.0,depth:
 	for leg in [1,4]:
 		var shade = Color("141417") if leg==1 else Color("29282b")
 		if companion:
-			shade = Color(0,0,0,1.-smoothstep(.0,.76,depth))
+			shade = Color.BLACK
 		var ankle = p[leg+1]
 		var toe = p[leg+2]
 		if pose_altitude == 0:
@@ -887,6 +910,17 @@ func draw_runner(p,origin,pose_altitude,turn,companion:=false,crouch:=0.0,depth:
 			elbow = hand[0]
 			wrist = hand[1]
 			pocket = 0
+		if reaction.y > 0:
+			var arm_target = Vector2(20,-104) if front else Vector2(40,-76)
+			var startled = door_arm(shoulder,arm_target,elbow,wrist,reaction.y)
+			elbow = startled[0]
+			wrist = startled[1]
+		var push_arm = front == (companion or not carrying_lantern)
+		if hand_push.y > 0 and push_arm:
+			var target = root.affine_inverse()*Vector2(hand_push.x,GROUND-60-13*reaction.x)
+			var contact = door_arm(shoulder,target,elbow,wrist,hand_push.y)
+			elbow = contact[0]
+			wrist = contact[1]
 		if holding:
 			if lantern_lower > 0:
 				var grip = braced_arm(shoulder,Vector2(37,-44),35.0,33.0)
@@ -895,7 +929,7 @@ func draw_runner(p,origin,pose_altitude,turn,companion:=false,crouch:=0.0,depth:
 			lantern_hand = root*(wrist+(wrist-elbow).normalized()*5)
 			sleeve(root,shoulder,elbow,wrist,true,0)
 		else:
-			sleeve(root,shoulder,elbow,wrist,front,pocket,companion,shade_body.a)
+			sleeve(root,shoulder,elbow,wrist,front,pocket*(1.-reaction.y)*(1.-hand_push.y if push_arm else 1.),companion,shade_body.a)
 		if not front:
 			if companion:
 				draw_set_transform_matrix(root)
@@ -903,9 +937,9 @@ func draw_runner(p,origin,pose_altitude,turn,companion:=false,crouch:=0.0,depth:
 			garment(root,hip,tilt+.06*slide*sin(remaining*11),Rect2(-21,-63,42,69),BODY_RECT,Color(1,1,1,shade_body.a),companion)
 	draw_set_transform(Vector2.ZERO)
 	if companion:
-		var nod = tilt*.45+sin(rig.phase*TAU*2)*.024*rig.weight
+		var nod = tilt*.45+.13*pivot+sin(rig.phase*TAU*2)*.024*rig.weight
 		draw_set_transform_matrix(root*Transform2D(nod,neck+Vector2(0,2)))
-		draw_friend_head(Vector2.ZERO,1.-smoothstep(.2,1.,depth))
+		draw_friend_head(Vector2.ZERO)
 		draw_set_transform(Vector2.ZERO)
 		return
 	actor.region_rect = Rect2(HEAD_REGION)
@@ -919,7 +953,7 @@ func draw_runner(p,origin,pose_altitude,turn,companion:=false,crouch:=0.0,depth:
 			var age = fposmod((SLIDE_DURATION-slide_left)*2.8+i*.37,1.)
 			var offset = Vector2(-face*(9+age*(32+i*3)), -3-sin(age*PI)*(4+i))
 			draw_circle(origin+offset,1+i%3,Color(.88,.86,.8,slide*(1-age)*.42))
-	actor.rotation = -.12*look*turn+roll+face*(slide*.09*sin(slide_left*10)+tilt*.45+sin(motion.phase*TAU*2)*.024*motion.weight)
+	actor.rotation = -.21*reaction.y+.21*reaction.z-.12*look*turn+roll+face*(slide*.09*sin(slide_left*10)+tilt*.45+sin(motion.phase*TAU*2)*.024*motion.weight)
 
 const FRIEND = preload("res://assets/characters/friend.png")
 
@@ -992,7 +1026,7 @@ func advance_friend_pose(dt:float,distance:float,height:=0.0,assisting:=false):
 	var stride = -distance if assisting and pulling_box else distance
 	friend_rig.advance(dt,stride,distance/dt,assisting,height>0)
 
-func draw_friend(depth := 0.0, crouch := 0.0):
+func draw_friend(crouch := 0.0, hand_push := Vector2.ZERO, turn := 0.0):
 	if friend_assist > .01:
 		draw_assisting_friend()
 		return
@@ -1000,11 +1034,10 @@ func draw_friend(depth := 0.0, crouch := 0.0):
 		draw_phone_pose()
 		return
 	var height = friend_height
-	var origin = Vector2(friend_x-camera,surface_y(friend_x)-height-depth*24)
-	var opacity = 1.-smoothstep(.0,1.,depth)
-	halo(origin.x,surface_y(friend_x),144*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58*opacity))
+	var origin = Vector2(friend_x-camera,surface_y(friend_x)-height)
+	halo(origin.x,surface_y(friend_x),144*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58))
 	var pose = friend_rig.pose(clock,0,0,friend_landing,height/ACTOR_SCALE,friend_lift)
-	draw_runner(pose,origin,height/ACTOR_SCALE,0,true,crouch,depth)
+	draw_runner(pose,origin,height/ACTOR_SCALE,turn,true,crouch,hand_push)
 
 func draw_assisting_friend():
 	var p = friend_rig.pose(clock,friend_assist,0,0,0,0)
@@ -1030,7 +1063,7 @@ func draw_assisting_friend():
 
 func draw_friend_head(neck:Vector2,opacity:=1.0):
 	var head = Rect2(neck+Vector2(-99,-210)*.19,Vector2(HEAD_REGION.size)*.19)
-	draw_texture_rect(friend_profile,head,false,Color(1,1,1,opacity))
+	draw_texture_rect(profile_texture,head,false,Color(0,0,0,opacity))
 
 func draw_phone_pose(lean := 0.0):
 	var base = Vector2(friend_x-camera,GROUND)

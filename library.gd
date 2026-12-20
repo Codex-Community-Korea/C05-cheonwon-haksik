@@ -104,6 +104,7 @@ func board_sheet(index:int):
 	flight = index
 	if index == 1:
 		roll_wave()
+		audio.cue("surprise")
 		gate_heights = Vector2(course_rng.randf_range(320,590),course_rng.randf_range(335,625))
 		gate_rates = Vector2(course_rng.randf_range(1.1,2.),course_rng.randf_range(1.2,2.1))
 		gate_phases = Vector2(course_rng.randf_range(0,TAU),course_rng.randf_range(0,TAU))

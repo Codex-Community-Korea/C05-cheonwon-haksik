@@ -323,6 +323,7 @@ func lab_step(dt:float,before:float,action:bool,previous_height:float,axis:float
 		if hero > gap.x and hero < gap.y and altitude == 0:
 			begin_gear_fall()
 	if hero >= FAN_START and hero <= WIND_GAP.x and altitude*ACTOR_SCALE < 112 and lift <= 850:
+		audio.cue("wind",6.,.2,1.35)
 		lift = 1910
 		landing = 0
 		windup = 0
@@ -342,7 +343,7 @@ func lab_step(dt:float,before:float,action:bool,previous_height:float,axis:float
 	if hit:
 		reset_lab(true)
 		lab_flash = .4
-		chime(147)
+		audio.cue("fall")
 	return hit
 
 const TEETH = 12
@@ -696,7 +697,7 @@ func draw_lab_friend():
 	var crouch = 0.0
 	for x in DUCTS:
 		crouch = maxf(crouch,1-smoothstep(32,93,absf(friend_x-x)))
-	draw_friend(0,crouch)
+	draw_friend(crouch)
 
 func draw_lab_bank(start:float, stop:float):
 	if start >= stop:

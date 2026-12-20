@@ -14,11 +14,20 @@ func check():
 	for i in 24:
 		game.advance_intro(1.0/60,1,true)
 	assert(game.hero == 240)
+	assert(game.door_opening(true) == 0)
+	await process_frame
+	await process_frame
+	snapshot("opening-panel")
 	for i in 136:
+		if i == 22:
+			await process_frame
+			await process_frame
+			snapshot("leaving-home")
 		game.advance_intro(1.0/60,1,true)
 		if game.phase == game.Phase.EXIT and game.elapsed >= 2.1:
 			assert(game.hero == 436)
 	assert(game.phase == game.Phase.ROAD)
+	assert(game.door_opening(true) == 0)
 	assert(game.surface_y(1240) == game.FLOOR-122 and game.surface_y(3610) == game.FLOOR)
 	await process_frame
 	await process_frame
@@ -788,6 +797,13 @@ func check():
 	for i in 265:
 		game._physics_process(1.0/60)
 	assert(game.phase == game.Phase.CITY and game.hero == game.START_HERO)
+	var saved_friend_x = game.friend_x
+	game.friend_x = game.SKY_ROPES[0].x+1
+	assert(game.city_handhold(true))
+	game.phase = game.Phase.LAB
+	assert(not game.city_handhold(true))
+	game.phase = game.Phase.CITY
+	game.friend_x = saved_friend_x
 	await run_city(game)
 	assert(game.hero == game.DOOR_STOP and game.door_time >= 0)
 	jump(game)
@@ -799,32 +815,82 @@ func check():
 	snapshot("dining-door")
 	for i in 108:
 		game.advance_room(1.0/60,0,false)
+		if absf(game.door_time-2.13)<.009 or absf(game.door_time-2.96)<.009:
+			game.queue_redraw()
+			await process_frame
+			await process_frame
+			snapshot("inside-door" if game.door_time<2.6 else "closing-panel")
 	game.queue_redraw()
 	await process_frame
 	await process_frame
 	snapshot("threshold")
 	assert(game.door_depth > 0 and game.door_depth < 1)
 	for i in 78:
-		assert(game.friend_x == game.ROOM_EXIT and game.friend_rig.weight == 0)
+		assert(game.friend_x > game.ROOM_EXIT)
+		if game.door_time >= 3.7:
+			assert(game.friend_x == game.FRIEND_WAIT_X and game.friend_face == -1 and game.friend_rig.weight == 0)
 		game.advance_room(1.0/60,0,false)
+	assert(game.door_opening(false) == 0)
+	for i in 120:
+		game.advance_room(1.0/60,0,false)
+	assert(game.friend_x == game.FRIEND_WAIT_X and game.friend_face == -1)
+	game.queue_redraw()
+	await process_frame
+	await process_frame
+	snapshot("friend-wait")
 	assert(game.door_depth == 1 and game.hero == game.DOOR_STOP and game.altitude == 0)
 	game.advance_room(1.0/60,-1,false)
 	assert(game.hero < game.DOOR_STOP)
-	for i in 36:
+	for i in 45:
 		game.advance_room(1.0/60,1,false)
 	assert(game.hero == game.DOOR_CONTACT and game.ending_time >= 0)
 	await process_frame
 	await process_frame
 	assert(game.face == 1)
-	for i in 105:
+	var knuckles = 0
+	for i in 406:
+		var last = game.ending_time
 		game.advance_room(1.0/60,1,true)
-		assert(game.hero == game.DOOR_CONTACT)
-		if i == 82:
+		assert(game.door_opening(false) == 0)
+		if i == 24:
+			assert(game.blocked_hand().y > .99)
+			game.queue_redraw()
+			await process_frame
+			await process_frame
+			snapshot("blocked-hand")
+		assert(game.hero >= game.DOOR_CONTACT-game.STEP_BACK and game.hero <= game.DOOR_CONTACT)
+		for hit in game.KNOCKS:
+			if last < hit and game.ending_time >= hit:
+				knuckles += 1
+				assert(game.hero == game.DOOR_CONTACT and game.raised_fist() == 1.)
+				assert(is_equal_approx(game.blocked_hand().x,game.ROOM_EXIT-game.camera-5))
+				game.queue_redraw()
+				await process_frame
+				await process_frame
+				snapshot("knock")
+		if last < game.GASP_AT and game.ending_time >= game.GASP_AT:
+			assert(game.audio.voices.male_gasp.playing)
+		if last < game.GASP_AT+.22 and game.ending_time >= game.GASP_AT+.22:
+			assert(knuckles == 0 and game.hero < game.DOOR_CONTACT)
+			assert(game.door_reaction().y > .95)
+			game.queue_redraw()
+			await process_frame
+			await process_frame
+			snapshot("gasp")
+		if i == 45:
+			assert(game.friend_x == game.FRIEND_WAIT_X and game.friend_face == -1)
+			game.queue_redraw()
+			await process_frame
+			await process_frame
+			snapshot("friend-exit")
+		if i == 380:
 			assert(game.face == -1 and game.ending_time < game.LAMP_ON)
 	game.queue_redraw()
 	await process_frame
 	await process_frame
 	snapshot("closed")
+	assert(knuckles == 7)
+	assert(game.friend_x == game.FRIEND_WAIT_X and game.friend_face == -1 and game.door_opening(false) == 0)
 	for i in 175:
 		game._physics_process(1.0/60)
 	await process_frame
@@ -832,7 +898,7 @@ func check():
 	snapshot("bloom-final")
 	for i in 246:
 		game._physics_process(1.0/60)
-	assert(game.hero == game.DOOR_CONTACT and game.shade.get_shader_parameter("whiteout") == 1.0)
+	assert(game.hero == game.DOOR_CONTACT-game.STEP_BACK and game.shade.get_shader_parameter("whiteout") == 1.0)
 	await process_frame
 	await process_frame
 	snapshot("whiteout")
@@ -871,7 +937,8 @@ func check():
 	assert(game.phase == game.Phase.CITY and game.hero == game.START_HERO)
 	await create_timer(1.1).timeout
 	game.queue_free()
-	await process_frame
+	# Allow the audio mixer to release streams after scene teardown.
+	await create_timer(.4).timeout
 	print("SPRING PASS")
 	quit()
 
