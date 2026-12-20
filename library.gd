@@ -24,6 +24,11 @@ var pencil_lane := 0.
 var pencil_speed := 0.
 var pencil_phase := 0.
 var launch_time := 0.
+var shot_delay := Vector3.ZERO
+var dive := false
+const DISMOUNT_WINDOW = .85
+const LANDING_MARGIN = 24.0
+var dismount_buffer := 0.
 var gate_heights := Vector2.ZERO
 var gate_rates := Vector2.ZERO
 var gate_phases := Vector2.ZERO
@@ -59,6 +64,13 @@ func reset_library():
 func dock(index:int) -> float:
 	return CHASMS[index].x-100
 
+func boarding_center(index:int) -> Vector2:
+	return Vector2(dock(index)-45,GROUND)+hover_offset(index*6)
+
+func above_sheet(index:int) -> bool:
+	var half_span = 110*PAPER_SCALE*cos(atan(hover_bank(index*6)))
+	return absf(hero-boarding_center(index).x) <= half_span
+
 func library_floor(wx:float) -> float:
 	if flight >= 0 and (wx == hero or wx == friend_x):
 		return GROUND-paper_height+(wx-hero+45)*bank
@@ -73,6 +85,8 @@ func hover_bank(index:int) -> float:
 	return .115*cos(time*1.65)+.035*sin(time*3.3)
 
 func sheet_position(number:int) -> Vector2:
+	if number == 0:
+		return boarding_center(0)+Vector2(45,0)
 	var x = lerpf(dock(0),CHASMS[0].y+125,FRACTIONS[number])
 	return Vector2(x,GROUND-HEIGHTS[number]+30)+hover_offset(number)
 
@@ -85,13 +99,14 @@ func board_sheet(index:int):
 	linked = -1
 	return_time = 0
 	flash = 0
+	flight_time = 0
+	dismount_buffer = 0
 	flight = index
 	if index == 1:
 		roll_wave()
 		gate_heights = Vector2(course_rng.randf_range(320,590),course_rng.randf_range(335,625))
 		gate_rates = Vector2(course_rng.randf_range(1.1,2.),course_rng.randf_range(1.2,2.1))
 		gate_phases = Vector2(course_rng.randf_range(0,TAU),course_rng.randf_range(0,TAU))
-	flight_time = 0
 	bank = 0
 	bank_speed = 0
 	glider = Vector2(hero,GROUND-30)
@@ -110,7 +125,7 @@ func leave_sheet():
 	docked = false
 	delivered = flight+1
 	altitude = (paper_height-45*bank)/ACTOR_SCALE
-	friend_air = paper_height+46*bank
+	friend_air = maxf(0,paper_height+46*bank)
 	lift = 140
 	flight = -1
 	surf = 0
@@ -154,12 +169,12 @@ func steer_sheet(dt:float,steer:Vector2):
 	if glide_velocity.is_zero_approx():
 		return
 	glider += glide_velocity*dt
-	glider.x = clampf(glider.x,dock(flight),CHASMS[flight].y+150)
+	glider.x = clampf(glider.x,dock(flight)-145,CHASMS[flight].y+150)
 	glider.y = clampf(glider.y,GROUND-625,GROUND-30)
-	if flight == 1:
+	if flight == 1 or (linked == 5 and over_landing()):
 		return
 	var origin = sheet_position(page)
-	if glider.distance_to(origin) < 75:
+	if glider.distance_to(origin) < 75 or (page == 0 and glider.x < origin.x and absf(glider.y-origin.y) < 75):
 		linked = -1
 		return
 	var valid = false
@@ -182,6 +197,10 @@ func steer_sheet(dt:float,steer:Vector2):
 		flash = .55
 		chime(165)
 
+func over_landing() -> bool:
+	# The riders sway up to 16 px. Keep the player over solid ground.
+	return glider.x >= CHASMS[flight].y+LANDING_MARGIN
+
 func ride_sheet(dt:float,steer:Vector2):
 	flight_time += dt
 	var board = smoothstep(0,.35,flight_time)
@@ -200,7 +219,7 @@ func ride_sheet(dt:float,steer:Vector2):
 	bank_speed *= exp(-9.*dt)
 	bank = clampf(bank+bank_speed*dt,-.26,.26)
 	surf = board
-	friend_motion = move_toward(friend_motion,0,dt*6)
+	advance_friend_pose(dt,0)
 	motion.advance(dt,0,0,false,false)
 	jump_buffer = 0
 	if glide_velocity.length() > 10:
@@ -208,14 +227,16 @@ func ride_sheet(dt:float,steer:Vector2):
 	if docked:
 		return
 	if flight == 1:
-		if pencil_x() < dock(1)-400 and hero < INK_START-450:
+		if pencil_x(2) < dock(1)-400 and hero < INK_START-450:
 			roll_wave()
 		if hit_supplies():
 			dropping = .001
 			chime(130)
-		elif glider.x >= CHASMS[1].y+105 and glider.y >= GROUND-120:
+		elif over_landing():
 			docked = true
 			chime(587)
+	elif linked == 5 and over_landing():
+		touch_page(5)
 	elif linked >= 0 and glider.distance_to(sheet_position(linked)) <= 68:
 		touch_page(linked)
 
@@ -234,7 +255,7 @@ func library_step(dt:float,steer:Vector2,pressed:bool) -> bool:
 			hero = DESK_LAMP if library_saved else START_HERO
 			friend_x = hero-FOLLOW_GAP
 			friend_air = 0
-			friend_motion = 0
+			advance_friend_pose(dt,0)
 			speed = 0
 			landing = 0
 			jump_buffer = 0
@@ -245,13 +266,18 @@ func library_step(dt:float,steer:Vector2,pressed:bool) -> bool:
 			blink = .55
 		return true
 	if flight >= 0:
-		var dismount = docked and pressed
+		dismount_buffer = DISMOUNT_WINDOW if pressed or held else maxf(0,dismount_buffer-dt)
 		ride_sheet(dt,steer)
-		if dismount:
+		if docked and dismount_buffer > 0:
 			leave_sheet()
 		return true
+	# A quick dismount can leave the rear rider just behind the ledge.
+	if delivered > 0 and hero >= CHASMS[delivered-1].y:
+		var edge = CHASMS[delivered-1].y+5
+		if friend_x < edge:
+			friend_x = move_toward(friend_x,edge,dt*390)
 	if delivered < CHASMS.size() and altitude == 0 and windup == 0:
-		if pressed and hero >= dock(delivered) and hero <= CHASMS[delivered].x:
+		if pressed and above_sheet(delivered):
 			board_sheet(delivered)
 			return true
 	return false
@@ -541,16 +567,25 @@ func draw_calculator(alpha:float,time:float,decorative:=true):
 
 # Roll only between waves so the visible ink and collision curve stay together.
 func roll_wave():
-	pencil_lane = course_rng.randf_range(400,585)
-	pencil_speed = course_rng.randf_range(410,560)
+	pencil_lane = course_rng.randf_range(555,605)
+	pencil_speed = course_rng.randf_range(675,810)
 	pencil_phase = course_rng.randf_range(0,TAU)
-	launch_time = flight_time+course_rng.randf_range(.42,1.05)
+	launch_time = flight_time
+	shot_delay = Vector3(0,course_rng.randf_range(.18,.38),course_rng.randf_range(.78,1.1))
+	dive = course_rng.randf() < .5
 
 func ink_y(x:float,row:int) -> float:
-	return pencil_lane+(-175. if row == 0 else 175.)+31*sin((x-3100)*.011+pencil_phase+row*.85)
+	var wave = sin((x-3100)*.011+pencil_phase)
+	if row == 0:
+		return 775+17*wave
+	if row == 1:
+		return pencil_lane-155+52*wave
+	var sweep = smoothstep(3050,INK_START,x)
+	return lerpf(720,816,sweep)+14*wave if dive else lerpf(300,505,sweep)-34*wave
 
-func pencil_x() -> float:
-	return INK_START-pencil_speed*(flight_time-launch_time)
+func pencil_x(row:int) -> float:
+	var velocity = pencil_speed*[1.,.81,1.08][row]
+	return INK_START-velocity*(flight_time-launch_time-shot_delay[row])
 
 func opening_center(storm:bool) -> Vector2:
 	var i = int(storm)
@@ -566,9 +601,9 @@ func hit_supplies() -> bool:
 	var feet = GROUND-paper_height
 	var riders = Rect2(hero-101,feet-87,114,94)
 	var deck = Rect2(hero-111,feet-4,132,15)
-	var tip = pencil_x()
-	if tip <= INK_START:
-		for row in 2:
+	for row in 3:
+		var tip = pencil_x(row)
+		if tip <= INK_START:
 			var center = Vector2(tip,ink_y(tip,row))
 			var direction = pencil_direction(tip,row)
 			for offset in range(-60,61,10):
@@ -593,7 +628,7 @@ func hit_supplies() -> bool:
 
 func draw_dodge_course():
 	if flight != 1:
-		draw_sheet(Vector2(dock(1)-45-camera,GROUND)+hover_offset(6),hover_bank(6),false)
+		draw_sheet(boarding_center(1)-Vector2(camera,0),hover_bank(6),false)
 		return
 	draw_deadline_clock()
 	draw_ink()
@@ -621,10 +656,10 @@ func draw_deadline_clock():
 	draw_circle(center,9,PAPER_GOLD)
 
 func draw_ink():
-	var tip = pencil_x()
-	if tip > INK_START:
-		return
-	for row in 2:
+	for row in 3:
+		var tip = pencil_x(row)
+		if tip > INK_START:
+			continue
 		var start = maxf(dock(1)-200,tip)
 		var end = minf(INK_START,tip+385)
 		var last = Vector2(start-camera,ink_y(start,row))
