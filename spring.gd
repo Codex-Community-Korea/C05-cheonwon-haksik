@@ -23,9 +23,82 @@ const BOX_STOP = 116*ACTOR_SCALE
 const GAP_RADIUS = 61*ACTOR_SCALE
 const LAMP_SCALE = .78*ACTOR_SCALE
 const MIRROR_Y = GROUND-420*LAMP_SCALE
-const END = 3180.0
+const DECK_START = 3350.0
+const DECK_END = 3910.0
+const BRIDGE = 4000.0
+const HURDLES = [3610.0,5410.0]
+const PITS = [Vector2(4420,4560),Vector2(5020,5170)]
+const BAR_HEIGHT = 48.0
+const ROPE_START = 6930.0
+const ROPE_END = 7530.0
+const SPIKES = Vector2(7730,7860)
+const SPIKE_HEIGHT = 38.0
+const ROPE_GATE = 7250.0
+const ROPE_GATE_STOP = ROPE_GATE-40.0
+var rope_gate_time := -1.0
+
+func rope_gate_clearance() -> float:
+	if rope_gate_time < 0:
+		return 0
+	var phase = fposmod(rope_gate_time,3.0)
+	return 165*smoothstep(.68,1.04,phase)*(1-smoothstep(2.22,2.60,phase))
+
+const BALANCE_LIMIT = 1.8
+var balance_time := 0.0
+var dropping := 0.0
+var cleared_bridge := false
+const LOCK = 4850.0
+const RECEIVER = 3070.0
+const RAMP_START = 5540.0
+const RAMP_END = 6810.0
+const SKY_GAP = Vector2(6100,6240)
+const SWING_GAP = Vector2(8200,8410)
+const SWING_GRAB_START = 8080.0
+const SWING_PIVOT = Vector2(8305,GROUND-335)
+const SWING_LENGTH = 210.0
+const END = 8700.0
+var swinging := false
+var swing_passed := false
+var friend_swing := -1.0
+var friend_crossed := false
+var friend_air := 0.0
+var swing_released := false
+var swing_phase := 0.0
+var swing_angle := -.82
+
+func swing_grip() -> Vector2:
+	return SWING_PIVOT+Vector2(sin(swing_angle),cos(swing_angle))*SWING_LENGTH
+
+var saved := false
+var bridge := 0.0
+var unlocked := false
+var door_lift := 0.0
+var miss := 0.0
+var warmth := 0.0
+var resting_at := -2000.0
 var box := BOX_START
 var reflected := false
+const MIRROR_START_ANGLE = -PI/4
+var mirror_angle := MIRROR_START_ANGLE
+var mirror_spin := 0.0
+const BEAM_HALF_WIDTH = 96.0
+const SENSOR_HOLD = 2.5
+var sensor_charge := 0.0
+const SENSOR_RISE = 82.0
+
+func mirror_lit() -> bool:
+	return absf(box-BEAM_X) <= BEAM_HALF_WIDTH
+
+func reflected_direction() -> Vector2:
+	return Vector2.from_angle(2*mirror_angle-PI/2)
+
+func sensor_hit() -> bool:
+	if not mirror_lit():
+		return false
+	var direction = reflected_direction()
+	var to_sensor = Vector2(RECEIVER-box,-SENSOR_RISE)
+	return direction.dot(to_sensor) > 0 and absf(direction.cross(to_sensor)) <= 8
+
 var held := false
 var gate := 0.0
 var hero := 340.0
@@ -42,6 +115,7 @@ var done := false
 var fall := 0.0
 var blink := 0.0
 var push := false
+var pulling_box := false
 var altitude := 0.0
 var lift := 0.0
 var jump_buffer := 0.0
@@ -119,7 +193,15 @@ func _unhandled_key_input(event):
 		elif preview >= 0 and event.keycode == KEY_ESCAPE:
 			preview = -1
 		elif preview < 0 and event.keycode in [KEY_SPACE,KEY_UP] and not done:
-			jump_buffer = .13
+			if swinging:
+				swinging = false
+				swing_released = true
+				altitude = (GROUND-swing_grip().y-72)/ACTOR_SCALE
+				lift = 280
+				speed = 330 if swing_angle > 0 else -220
+				swing_passed = hero >= SWING_GAP.y
+			else:
+				jump_buffer = .13
 		elif event.keycode == KEY_R and preview < 0:
 			if done:
 				get_tree().reload_current_scene()
@@ -130,6 +212,17 @@ func _unhandled_key_input(event):
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 func reset_checkpoint():
+	dropping = 0
+	balance_time = 0
+	rope_gate_time = -1
+	swinging = false
+	swing_passed = false
+	friend_swing = -1
+	friend_crossed = false
+	friend_air = 0
+	swing_released = false
+	swing_angle = -.82
+	cleared_bridge = false
 	altitude = 0
 	lift = 0
 	jump_buffer = 0
@@ -138,23 +231,153 @@ func reset_checkpoint():
 	greeting = 0
 	effort = 0
 	push = false
+	pulling_box = false
 	stride = 0
 	moving = false
 	friend_motion = 0
 	friend_face = 1
+	bridge = 0
+	unlocked = false
+	door_lift = 0
+	miss = 0
 	hero = 810 if met else 340
 	friend_x = 960 if met else 870
 	bottle = 1640
 	box = BOX_START
 	reflected = false
+	sensor_charge = 0
+	mirror_angle = MIRROR_START_ANGLE
+	mirror_spin = 0
 	gate = 0
 	push = false
+	pulling_box = false
 	speed = 0
 	face = 1
 	fall = 0
 	filled = false
+	if saved:
+		hero = LAMP_X-70
+		friend_x = LAMP_X+95
+		filled = true
+		fall = 1
+		bottle = GAP
+		box = BEAM_X
+		reflected = true
+		mirror_angle = (PI/2+atan2(-SENSOR_RISE,RECEIVER-box))/2
+		gate = 1
 	blink = .65
 	camera = maxf(hero-650,0)
+
+func arrive(at:float):
+	resting_at = at
+	warmth = 0
+	chime(392)
+	var notes = create_tween()
+	notes.tween_interval(.18)
+	notes.tween_callback(chime.bind(494))
+	notes.tween_interval(.22)
+	notes.tween_callback(chime.bind(587))
+
+func light_offset():
+	return 150.0*sin(clock*1.9)
+
+func surface_y(wx:float) -> float:
+	var up = smoothstep(RAMP_START,SKY_GAP.x-65,wx)
+	var down = smoothstep(SKY_GAP.y+65,RAMP_END,wx)
+	# Flat landings on both sides of each gap keep jump distances predictable.
+	var lawn = smoothstep(1030,1240,wx)-smoothstep(1300,1540,wx)
+	var deck = smoothstep(DECK_START,3550,wx)-smoothstep(3690,DECK_END,wx)
+	var terrace = smoothstep(4570,4760,wx)-smoothstep(5180,5380,wx)
+	return GROUND-46*lawn-145*deck-88*terrace-235*(up-down)
+
+func follow_slope(prev):
+	# Jump height is relative to the path. Keep airborne motion in world space.
+	if altitude > 0:
+		altitude += (surface_y(hero)-surface_y(prev))/ACTOR_SCALE
+		if altitude <= 0:
+			altitude = 0
+			lift = 0
+			landing = .32
+			impact_x = hero
+
+func on_rope(wx:float) -> bool:
+	return wx >= ROPE_START and wx <= ROPE_END
+
+func jump_course(prev):
+	if hero > SKY_GAP.x and hero < SKY_GAP.y and altitude == 0:
+		dropping = .001
+		chime(130)
+		return
+	var feet = altitude*ACTOR_SCALE
+	if hero >= SPIKES.x and hero <= SPIKES.y and feet < SPIKE_HEIGHT:
+		dropping = .001
+		chime(130)
+		return
+	for bar in HURDLES:
+		if absf(hero-bar) < 42 and feet < BAR_HEIGHT:
+			hero = bar + (42 if prev > bar else -42)
+			speed = 0
+	for pit in PITS:
+		if hero > pit.x and hero < pit.y and altitude == 0:
+			dropping = .001
+			chime(130)
+			return
+	if hero >= PITS[0].y and altitude == 0:
+		cleared_bridge = true
+
+func retry_jump():
+	var on_ramp = hero >= SKY_GAP.x
+	var on_rope_section = hero >= ROPE_START
+	var at_spikes = hero >= SPIKES.x and hero <= SPIKES.y
+	var at_swing = hero >= SWING_GAP.x
+	var keep_gate = unlocked
+	var keep_bridge = bridge == 1
+	var past_pit = cleared_bridge
+	reset_checkpoint()
+	if keep_bridge:
+		bridge = 1
+		hero = BRIDGE-95
+	if past_pit:
+		cleared_bridge = true
+		hero = LOCK-210
+	if keep_gate:
+		unlocked = true
+		door_lift = 1
+	if on_ramp:
+		hero = RAMP_START
+	if on_rope_section:
+		hero = ROPE_START-55
+	if at_spikes:
+		hero = SPIKES.x-125
+	if at_swing:
+		hero = SWING_GAP.x-45
+	friend_x = hero-95
+	camera = hero-645
+
+func crossing(dt,action,pressed):
+	if bridge < 1:
+		hero = minf(hero,BRIDGE-95)
+		var turning = hero >= BRIDGE-210 and action
+		bridge = clampf(bridge+dt*(.55 if turning else -.35),0,1)
+		if bridge == 1:
+			chime(523)
+	elif not unlocked:
+		hero = minf(hero,LOCK-85)
+		if hero >= LOCK-230 and pressed:
+			if altitude*ACTOR_SCALE >= 35 and absf(light_offset()) <= 48:
+				unlocked = true
+				miss = 0
+				chime(659)
+			else:
+				miss = .65
+				chime(147)
+	else:
+		door_lift = minf(1,door_lift+dt*1.7)
+		if door_lift < 1:
+			hero = minf(hero,LOCK-85)
+		if swing_passed and friend_crossed and hero >= END and altitude == 0 and windup == 0:
+			done = true
+			arrive(END+75)
 
 func _physics_process(dt):
 	var axis = Input.get_axis("ui_left","ui_right")
@@ -188,6 +411,22 @@ func step(dt:float,axis:float,action:bool):
 	var pressed = action and not held
 	held = action
 	clock += dt
+	if swinging:
+		swing_phase += dt*(1.65+axis*.38)
+		swing_angle = -.82*cos(swing_phase)
+		hero = swing_grip().x
+		altitude = (GROUND-swing_grip().y-72)/ACTOR_SCALE
+		camera = lerpf(camera,clampf(hero-645,0,END-885),1-exp(-dt*5))
+		queue_redraw()
+		return
+	if dropping > 0:
+		dropping += dt
+		if dropping >= .44:
+			retry_jump()
+		queue_redraw()
+		return
+	warmth = minf(1,warmth+dt*.85)
+	miss = maxf(0,miss-dt)
 	blink = maxf(0,blink-dt)
 	greeting = maxf(0,greeting-dt)
 	if not done:
@@ -196,6 +435,7 @@ func step(dt:float,axis:float,action:bool):
 		landing = maxf(0,landing-dt)
 	var grounded = altitude == 0 and windup == 0
 	push = false
+	pulling_box = false
 	if not done:
 		var prev = hero
 		if greeting > 0:
@@ -204,6 +444,7 @@ func step(dt:float,axis:float,action:bool):
 		if axis != 0:
 			face = signf(axis)
 		hero = maxf(110,hero+dt*speed)
+		follow_slope(prev)
 		if not met:
 			hero = minf(hero,785)
 			if hero >= 690 and action and grounded:
@@ -211,7 +452,7 @@ func step(dt:float,axis:float,action:bool):
 				greeting = .78
 				face = 1
 				speed = 0
-				chime(523)
+				arrive(977)
 		if not filled and hero >= bottle-BOTTLE_STOP:
 			push = action and axis > 0 and grounded
 			if push:
@@ -225,28 +466,78 @@ func step(dt:float,axis:float,action:bool):
 			fall = minf(1,fall+dt*2.4)
 			if fall < 1:
 				hero = minf(hero,GAP-BOTTLE_STOP)
-			if box < BEAM_X and hero >= box-BOX_STOP:
-				push = action and axis > 0 and grounded
-				if push:
-					box = minf(BEAM_X,box+dt*150*smoothstep(.2,.85,effort))
-					if box == BEAM_X:
-						chime(440)
-				hero = box-BOX_STOP
-			elif box == BEAM_X and not reflected:
-				hero = minf(hero,box-BOX_STOP)
-				if hero >= box-165*ACTOR_SCALE and pressed and grounded:
+			if not reflected:
+				var close = hero >= box-BOX_STOP-24 and grounded
+				if close and action and axis != 0:
+					push = true
+					pulling_box = axis < 0
+					face = 1
+					speed = 0
+					box = clampf(box+axis*dt*150*smoothstep(.2,.85,effort),BOX_START,BEAM_X+122)
+					hero = box-BOX_STOP
+				else:
+					hero = minf(hero,box-BOX_STOP)
+				if close and pressed and axis == 0:
+					mirror_spin = .85 if mirror_spin == 0 else 0.0
+				mirror_angle = wrapf(mirror_angle+mirror_spin*dt,-PI,PI)
+				var aligned = mirror_spin == 0 and sensor_hit()
+				sensor_charge = minf(SENSOR_HOLD,sensor_charge+dt) if aligned else 0.0
+				if sensor_charge >= SENSOR_HOLD:
 					reflected = true
 					chime(659)
 			if reflected:
-				gate = minf(1,gate+dt*2)
-				if gate < 1:
+				gate = minf(1,gate+dt*1.25)
+				if gate < .45:
 					hero = minf(hero,box-BOX_STOP)
+				elif gate < 1:
+					hero = minf(hero,RECEIVER-55)
 			hero = minf(END,hero)
-			if hero >= END and grounded:
-				done = true
-				chime(784)
+			if not saved and hero >= LAMP_X-100:
+				saved = true
+				arrive(LAMP_X)
+			if saved:
+				var near_rope = prev <= SWING_GAP.x and hero >= SWING_GRAB_START
+				if near_rope and action and altitude*ACTOR_SCALE <= 95 and not swing_passed:
+					jump_buffer = 0
+					windup = 0
+					lift = 0
+					swinging = true
+					swing_released = false
+					swing_phase = 0
+					swing_angle = -.82
+					hero = swing_grip().x
+					altitude = (GROUND-swing_grip().y-72)/ACTOR_SCALE
+					speed = 0
+					queue_redraw()
+					return
+				if not swing_released and not swing_passed:
+					hero = minf(hero,SWING_GAP.x)
+				if rope_gate_time >= 0 or absf(hero-ROPE_GATE) <= 49:
+					rope_gate_time = maxf(0,rope_gate_time)+dt
+				if rope_gate_clearance() < 116+altitude*ACTOR_SCALE:
+					if prev <= ROPE_GATE_STOP and hero > ROPE_GATE_STOP:
+						hero = ROPE_GATE_STOP
+						speed = 0
+					elif prev >= ROPE_GATE+40 and hero < ROPE_GATE+40:
+						hero = ROPE_GATE+40
+						speed = 0
+				jump_course(prev)
+				if hero > SWING_GAP.x and hero < SWING_GAP.y and altitude == 0:
+					dropping = .001
+					chime(130)
+				elif hero >= SWING_GAP.y:
+					swing_passed = true
+				if dropping == 0:
+					if on_rope(hero) and altitude == 0 and absf(hero-prev) < .5:
+						balance_time += dt
+						if balance_time >= BALANCE_LIMIT:
+							dropping = .001
+							chime(130)
+					else:
+						balance_time = 0
+					crossing(dt,action and grounded,pressed)
 		moving = absf(hero-prev) > .1 and not done
-		stride += absf(hero-prev)*.048
+		stride += absf(hero-prev)*(.048 if not pulling_box else -.048)
 		if absf(hero-prev)<.1:
 			stride = lerpf(stride,roundf(stride/PI)*PI,dt*12)
 		var old_friend = friend_x
@@ -256,13 +547,13 @@ func step(dt:float,axis:float,action:bool):
 				goal = minf(goal,1430) if hero < 1450 else hero-95
 			if filled:
 				goal = hero-95
-			friend_x = move_toward(friend_x,goal,dt*430)
+			follow_friend(goal,dt)
 		if old_friend != friend_x:
 			friend_face = signf(friend_x-old_friend)
 		friend_stride += absf(friend_x-old_friend)*.045
 		friend_motion = move_toward(friend_motion,1 if old_friend != friend_x else 0,dt*10)
 	effort = move_toward(effort,1 if push else 0,dt*7)
-	camera = lerpf(camera,clampf(hero-645,0,2110),1-exp(-dt*5))
+	camera = lerpf(camera,clampf(hero-645,0,END-885),1-exp(-dt*5))
 	queue_redraw()
 
 func halo(x,y,w,h,color):
@@ -275,7 +566,7 @@ func line(a,b,width,col=INK):
 
 func draw_hero():
 	var frame = -1
-	var cycle = int(stride*2/PI)%4
+	var cycle = posmod(floori(stride*2/PI),4)
 	if windup > 0 or landing > .23:
 		frame = 4
 	elif altitude > 0:
@@ -297,17 +588,51 @@ func draw_hero():
 	actor.region_rect = src
 	actor.offset = Vector2(src.position.x-pivot,-src.size.y+5)
 	actor.scale = Vector2(face,breath)*ratio
-	actor.position = Vector2(hero-camera,GROUND-altitude*ACTOR_SCALE)
+	actor.rotation = sin(clock*18)*.14*(balance_time/BALANCE_LIMIT)
+	actor.position = Vector2(hero-camera,surface_y(hero)-altitude*ACTOR_SCALE+2300*dropping*dropping)
 	if frame >= 8:
 		var palm_x = [276,549,817,1100][cycle]
 		var contact = box-70*ACTOR_SCALE if fall == 1 else bottle-13*ACTOR_SCALE
-		if push and face > 0:
+		if pulling_box:
+			actor.rotation = -.18+.025*sin(stride*2)
+			var grip = Vector2((palm_x-pivot)*ratio,-70).rotated(actor.rotation)
+			actor.position.x = contact-camera-grip.x
+		elif push and face > 0:
 			actor.position.x = contact-camera-(palm_x-pivot)*ratio
 		actor.scale.y *= .94
-	halo(hero-camera,GROUND,(144+altitude*.32)*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58-altitude*.0024))
+	if dropping == 0:
+		halo(hero-camera,surface_y(hero),(144+altitude*.32)*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58-altitude*.0024))
 
 const FRIEND = preload("res://assets/characters/friend.png")
 const FRIEND_ANCHORS = [221,571,923,215,580,928]
+
+func follow_friend(goal:float,dt:float):
+	if friend_crossed:
+		friend_x = move_toward(friend_x,goal,dt*430)
+		return
+	if friend_x <= ROPE_GATE_STOP and rope_gate_clearance() < 116:
+		goal = minf(goal,ROPE_GATE_STOP)
+	var waiting = SWING_PIVOT.x-sin(.82)*SWING_LENGTH
+	if friend_swing < 0:
+		friend_x = move_toward(friend_x,minf(goal,waiting),dt*430)
+		if not swinging:
+			swing_angle = move_toward(swing_angle,-.82,dt*2.7)
+		if swing_passed and is_equal_approx(friend_x,waiting) and is_equal_approx(swing_angle,-.82):
+			friend_swing = 0
+		return
+	friend_swing += dt
+	if friend_swing < 1.55:
+		swing_angle = -.82*cos(PI*friend_swing/1.55)
+		var grip = swing_grip()
+		friend_x = grip.x
+		friend_air = GROUND-grip.y-72
+	else:
+		var landing_progress = clampf((friend_swing-1.55)/.48,0,1)
+		var release = SWING_PIVOT+Vector2(sin(.82),cos(.82))*SWING_LENGTH
+		friend_x = release.x+landing_progress*96
+		friend_air = (GROUND-release.y-72)*(1-landing_progress*landing_progress)
+		friend_crossed = landing_progress >= 1
+		swing_angle = move_toward(swing_angle,-.82,dt*2.7)
 
 func draw_friend():
 	var wave = not met or greeting > 0
@@ -322,8 +647,11 @@ func draw_friend():
 	var feet = 606 if row == 0 else 569
 	var scale_px = ACTOR_SCALE*172.0/(544 if row == 0 else 520)
 	var direction = -1 if wave else friend_face
-	halo(friend_x-camera,GROUND,144*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58))
-	draw_set_transform(Vector2(friend_x-camera,GROUND),0,Vector2(direction,1)*scale_px)
+	halo(friend_x-camera,surface_y(friend_x),144*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58))
+	var hop = 0.0
+	for center in [3610,4490,5095,5410,6170,7795]:
+		hop = maxf(hop,95*(1-pow((friend_x-center)/150.0,2)))
+	draw_set_transform(Vector2(friend_x-camera,surface_y(friend_x)-maxf(hop,friend_air)),0,Vector2(direction,1)*scale_px)
 	var dst = Rect2(left-FRIEND_ANCHORS[frame],-feet,390,656)
 	draw_texture_rect_region(FRIEND,dst,src,Color.BLACK)
 	draw_set_transform(Vector2.ZERO)
@@ -342,26 +670,93 @@ func lamp(wx,on):
 		line(Vector2(x+s*32,y-60),Vector2(x+s*19,y),6,steel)
 	line(Vector2(x-23,y),Vector2(x+23,y),9,steel)
 	if on:
+		var bloom = 0.0
+		if resting_at == wx:
+			bloom = smoothstep(0,1,warmth)*(1.0-smoothstep(170,550,absf(hero-wx)))
+		var radius = 530+340*bloom
+		halo(x,GROUND-200,radius,920,Color(1,.76,.35,.29+.27*bloom))
+		halo(x,GROUND-70,radius,390,Color(1,.84,.51,.23+.27*bloom))
+		halo(x,GROUND,radius,100,Color(1,.89,.59,.32+.38*bloom))
 		halo(x,y-29,530,530,Color(1,.87,.52,.55))
 		halo(x,y-29,180,180,Color(1,.96,.71,.95))
 		halo(x,GROUND,490,78,Color(1,.91,.65,.38))
 		draw_circle(Vector2(x,y-30),19,Color("fffde0"))
 	draw_set_transform(Vector2.ZERO)
 
-func path_segment(left,right):
-	var w = right-left
-	draw_rect(Rect2(left-camera,GROUND,w,240),Color("142b2b"))
-	draw_rect(Rect2(left-camera,GROUND,w,13),Color("304b40"))
-	for i in range(int(left)+10,int(right)-14,8):
-		var p = Vector2(i-camera,GROUND)
-		draw_line(p,p+Vector2(sin(i)*6,-7+sin(i*12)*7),Color("253d37"),2)
+func path_segment(left:float,right:float):
+	if left > camera+1920 or right < camera:
+		return
+	var rim = PackedVector2Array()
+	var count = ceili((right-left)/12.0)
+	for i in count+1:
+		var wx = lerpf(left,right,float(i)/count)
+		rim.append(Vector2(wx-camera,surface_y(wx)))
+	var bank = rim.duplicate()
+	bank.append(Vector2(right-camera,1080))
+	bank.append(Vector2(left-camera,1080))
+	draw_colored_polygon(bank,Color("09191c"))
+	draw_polyline(rim,Color("1e3936"),14,true)
+	draw_polyline(rim,Color("628174"),3,true)
+	# Short clumps leave the skyline clean around puzzle silhouettes.
+	for i in range(2,count-1,3):
+		var pos = rim[i]
+		var seed_x = left+i*12
+		if sin(seed_x*.012) < .28:
+			continue
+		for k in 6:
+			var root_pt = pos+Vector2(k*2,0)
+			var blade = Vector2(sin(seed_x+k)*6,-9-6*cos(seed_x*k))
+			draw_line(root_pt,root_pt+blade,Color("182f2d"),2,true)
+
+func gap_lips(left:float,right:float):
+	for wx in [left,right]:
+		var lip = Vector2(wx-camera,surface_y(wx))
+		var inward = -1 if wx == left else 1
+		draw_line(lip,lip+Vector2(0,49),Color("425b54"),4,true)
+		draw_line(lip,lip+Vector2(28*inward,0),Color("dacb9c"),4,true)
+		halo(lip.x,lip.y,78,34,Color(1,.92,.65,.57))
 
 func puzzle():
-	var x = GAP-camera
-	draw_rect(Rect2(x-GAP_RADIUS,GROUND,2*GAP_RADIUS,240),Color("080f15"))
+	if not filled:
+		gap_lips(GAP-GAP_RADIUS,GAP+GAP_RADIUS)
 	path_segment(-50,GAP-GAP_RADIUS)
-	path_segment(GAP+GAP_RADIUS,4200)
+	path_segment(GAP+GAP_RADIUS,DECK_START)
+	draw_walkway(DECK_START,DECK_END)
+	path_segment(DECK_END,BRIDGE)
 	var height = .76*ACTOR_SCALE
+	var edge = BRIDGE+340
+	for pit in PITS:
+		path_segment(edge,pit.x)
+		gap_lips(pit.x,pit.y)
+		edge = pit.y
+	path_segment(edge,RAMP_START)
+	draw_walkway(RAMP_START,SKY_GAP.x)
+	draw_walkway(SKY_GAP.y,RAMP_END)
+	path_segment(RAMP_END,ROPE_START)
+	draw_rope(ROPE_START,ROPE_END)
+	var gate_x = ROPE_GATE-camera
+	var bottom = GROUND-rope_gate_clearance()
+	line(Vector2(gate_x,GROUND-338),Vector2(gate_x,bottom-108),6,Color.BLACK)
+	line(Vector2(gate_x-40,GROUND-338),Vector2(gate_x+40,GROUND-338),10,Color.BLACK)
+	draw_rect(Rect2(gate_x-23,bottom-108,46,108),Color.BLACK)
+	halo(gate_x,bottom-13,67,54,Color(1,.8,.49,.52))
+	path_segment(ROPE_END,SWING_GAP.x)
+	var spikes_x = SPIKES.x-camera
+	halo(spikes_x+65,GROUND-18,235,105,Color(.86,.65,.48,.30))
+	for i in 5:
+		var tooth = spikes_x+i*26
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(tooth,GROUND),Vector2(tooth+13,GROUND-SPIKE_HEIGHT),
+			Vector2(tooth+26,GROUND)]),Color.BLACK)
+	gap_lips(SWING_GAP.x,SWING_GAP.y)
+	path_segment(SWING_GAP.y,END+1600)
+	var pivot = SWING_PIVOT-Vector2(camera,0)
+	var grip = swing_grip()-Vector2(camera,0)
+	line(pivot,pivot+Vector2(-88,0),12,Color.BLACK)
+	line(pivot,grip,6,Color("a49a7e"))
+	draw_circle(pivot,12,Color.BLACK)
+	line(grip+Vector2(-14,0),grip+Vector2(14,0),8,Color.BLACK)
+	gap_lips(SKY_GAP.x,SKY_GAP.y)
 	draw_set_transform(Vector2(bottle-camera,GROUND+fall*172*height),0,Vector2((1+fall)*ACTOR_SCALE,height))
 	draw_rect(Rect2(-32,-105,64,105),Color.BLACK)
 	draw_circle(Vector2(0,-105),32,Color.BLACK)
@@ -369,23 +764,78 @@ func puzzle():
 	draw_rect(Rect2(-17,-172,34,14),Color.BLACK)
 	draw_set_transform(Vector2.ZERO)
 
+func draw_walkway(left:float,right:float):
+	if right < camera or left > camera+1920:
+		return
+	var top = PackedVector2Array()
+	for i in 65:
+		var wx = lerpf(left,right,i/64.0)
+		var pt = Vector2(wx-camera,surface_y(wx))
+		top.append(pt)
+	# A vaulted underside makes the upper path read as a stone viaduct.
+	var vault = top.duplicate()
+	vault.append(Vector2(right-camera,1080))
+	for i in range(64,-1,-1):
+		var t = i/64.0
+		var wx = lerpf(left+44,right-44,t)
+		var arch = sqrt(maxf(0,1-pow(2*t-1,2)))
+		vault.append(Vector2(wx-camera,surface_y(wx)+61+300*(1-arch)))
+	vault.append(Vector2(left-camera,1080))
+	draw_colored_polygon(vault,Color("0b1c20"))
+	draw_polyline(top,Color("284342"),14,true)
+	draw_polyline(top,Color("809786"),3,true)
+	var rail = PackedVector2Array()
+	for i in top.size():
+		rail.append(top[i]+Vector2.UP*50)
+		if i%8 == 0:
+			draw_line(top[i],rail[i],Color("142528"),5,true)
+	draw_polyline(rail,Color("142528"),5,true)
+
+func draw_rope(left:float,right:float):
+	var points = PackedVector2Array()
+	for i in 33:
+		var wx = lerpf(left,right,i/32.0)
+		points.append(Vector2(wx-camera,surface_y(wx)))
+	draw_polyline(points,Color.BLACK,9,true)
+	draw_polyline(points,Color("b0a487"),2,true)
+	for anchor in [points[0],points[-1]]:
+		line(anchor+Vector2.DOWN*27,anchor+Vector2.UP*16,10,Color.BLACK)
+		draw_circle(anchor,8,Color("b0a487"))
+
 func mirror_puzzle():
 	var x = box-camera
 	var source = BEAM_X-camera
 	var center = Vector2(0,-420*.78)
 	var black = Color.BLACK
 	var light = Color("fffde0")
-	var beam_end = Vector2(source,MIRROR_Y if box == BEAM_X else GROUND)
-	var rays = PackedVector2Array([Vector2(source,0),beam_end])
-	if box == BEAM_X:
-		rays.append(Vector2(LAMP_X-camera if reflected else x-480,MIRROR_Y))
+	var beam_end = Vector2(x if mirror_lit() else source,MIRROR_Y if mirror_lit() else GROUND)
+	var rays = PackedVector2Array([Vector2(beam_end.x,0),beam_end])
+	var sensor = Vector2(RECEIVER-camera,MIRROR_Y-SENSOR_RISE)
+	draw_rect(Rect2(source-BEAM_HALF_WIDTH,0,BEAM_HALF_WIDTH*2,GROUND),Color(1,.95,.7,.042))
+	if mirror_lit():
+		var direction = reflected_direction()
+		var ray_length = 1500.0
+		if direction.y > .01:
+			ray_length = minf(ray_length,(GROUND-MIRROR_Y)/direction.y)
+		rays.append(sensor if sensor_hit() else beam_end+direction*ray_length)
+	var opening = smoothstep(0,1,gate)
+	for i in range(-2,3):
+		draw_rect(Rect2(sensor.x+i*16-5,MIRROR_Y-205*opening,10,GROUND-MIRROR_Y),black)
+	draw_rect(Rect2(sensor.x-45,GROUND-205*opening-12,90,12),black)
+	draw_rect(Rect2(sensor.x-55,MIRROR_Y-17,110,34),black)
+	draw_circle(sensor,34,black)
+	if sensor_charge > 0:
+		draw_arc(sensor,43,-PI/2,-PI/2+TAU*sensor_charge/SENSOR_HOLD,48,light,4,true)
+	if reflected:
+		halo(sensor.x,sensor.y,145,145,Color(1,.88,.55,.9))
+		draw_circle(sensor,14,light)
 	draw_polyline(rays,Color(1,.95,.7,.22),30,true)
 	draw_polyline(rays,light,6,true)
 	halo(beam_end.x,beam_end.y,180,180,Color(1,.97,.73,.85))
 	# The mirror stays on its stand while the crate sinks into the path.
 	draw_set_transform(Vector2(x,GROUND),0,Vector2.ONE*ACTOR_SCALE)
 	draw_rect(Rect2(-5,center.y,10,-center.y),black)
-	var offset = Vector2(52,52 if reflected else -52)
+	var offset = Vector2.from_angle(mirror_angle)*73
 	line(center-offset,center+offset,15,black)
 	draw_circle(center,13,black)
 	draw_rect(Rect2((source-x)/ACTOR_SCALE-85,0,170,10),black)
@@ -394,13 +844,58 @@ func mirror_puzzle():
 	for side in [-1,1]:
 		draw_rect(Rect2(-77,top+12 if side == -1 else top+102,154,16),black)
 	draw_set_transform(Vector2.ZERO)
-	if box == BEAM_X and not reflected:
-		caption("E  ↻",x,MIRROR_Y-85,32,black)
+
+
+func draw_crossing():
+	var base = Vector2(BRIDGE-camera,GROUND)
+	if bridge < 1:
+		gap_lips(BRIDGE,BRIDGE+340)
+	var tip = base+Vector2.RIGHT.rotated(-PI*.48*(1-bridge))*340
+	line(base,tip,23,Color.BLACK)
+	var wheel = base+Vector2(-58,-104)
+	line(wheel,wheel+Vector2(0,104),14,Color.BLACK)
+	draw_arc(wheel,42,0,TAU,48,Color.BLACK,10,true)
+	for i in 6:
+		line(wheel,wheel+Vector2.from_angle(i*PI/3+bridge*TAU)*42,7,Color.BLACK)
+	if bridge < 1:
+		draw_arc(wheel,54,-PI/2,-PI/2+bridge*TAU,60,Color("fff1be"),5,true)
+	for bar in HURDLES:
+		var bx = bar-camera
+		var floor_y = surface_y(bar)
+		halo(bx,floor_y-38,165,140,Color(.84,.94,1,.25))
+		var base_pt = Vector2(bx,floor_y)
+		var peak = base_pt+Vector2(-11,-BAR_HEIGHT)
+		line(base_pt+Vector2(-38,-4),peak,16,Color.BLACK)
+		line(peak,base_pt+Vector2(36,-6),15,Color.BLACK)
+		line(peak+Vector2(10,12),peak+Vector2(36,2),7,Color.BLACK)
+	var x = LOCK-camera
+	var target = Vector2(x,surface_y(LOCK)-380)
+	var spark = target+Vector2(0 if unlocked else light_offset(),0)
+	line(target-Vector2(155,0),target+Vector2(155,0),8,Color.BLACK)
+	draw_arc(target,48,0,TAU,64,Color.BLACK,12,true)
+	halo(spark.x,spark.y,148,148,Color(1,.88,.5,.88))
+	draw_circle(spark,13,Color("fff9d8"))
+	for i in range(-2,3):
+		draw_rect(Rect2(x+i*19-6,surface_y(LOCK)-280*(1-door_lift),12,280*(1-door_lift)),Color.BLACK)
+	draw_rect(Rect2(x-55,surface_y(LOCK)-280*(1-door_lift),110,15),Color.BLACK)
 
 func caption(msg,x,y,size,color):
 	var w = font.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
 	draw_string(font,Vector2(x-w/2,y),msg,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
+func draw_mist():
+	# Wrap only beyond the visible edges, even for the widest wisp.
+	for layer in 2:
+		var drift = clock * (14.0 if layer == 0 else 27.0)
+		var parallax = .22 if layer == 0 else .48
+		for i in 9:
+			var phase = i * 2.37 + layer * 4.1
+			var x = fposmod(i * 420 + drift - camera * parallax + 130 * sin(phase),3780) - 930
+			var y = 555 + layer * 165 + 63 * sin(phase + clock * .13)
+			var width = 1400 + 320 * cos(phase)
+			var height = 340 - layer * 110 + 55 * sin(phase + clock * .21)
+			var opacity = .09 + .027 * cos(phase + clock * .24)
+			halo(x,y,width,height,Color(.72,.81,.83,opacity))
 func draw_vista():
 	var width = [2112,2448,2352][preview]
 	var left = (1920-width)*(.5+pan*.5)
@@ -427,13 +922,13 @@ func _draw():
 		actor.visible = false
 		draw_vista()
 		return
-	draw_texture_rect(SKY,Rect2(-124-camera*.215,-5,2550,1080),false,Color("d8d9e1"))
+	draw_texture_rect(SKY,Rect2(-124-camera*.08,-5,2550,1080),false,Color("d8d9e1"))
 	halo(840+sin(clock*.18)*180,695,2330,360,Color(1,.98,.91,.49))
 	# Keep the near trees at the ends of the walk, clear of the central skyline.
 	var edge = TREES.get_width()*.24
 	for side in [0,1]:
 		var src = Rect2(side*(TREES.get_width()-edge),0,edge,TREES.get_height())
-		var dst = Rect2(-48+side*3166-camera*.65,468,222,380)
+		var dst = Rect2(-48+side*5650-camera*.65,468,222,380)
 		var tint = Color("babec3cb")
 		var clear = Color(tint,0)
 		var points = PackedVector2Array()
@@ -444,11 +939,20 @@ func _draw():
 		draw_polygon(points,PackedColorArray([clear,clear,tint,tint]),uv,TREES)
 		draw_texture_rect_region(TREES,Rect2(points[3],dst.size*Vector2(1,.72)),
 			Rect2(uv[3]*TREES.get_size(),src.size*Vector2(1,.72)),tint)
+	draw_rect(Rect2(0,0,1920,1080),Color(.012,.045,.095,.64))
+	draw_mist()
+	# Distant haze is occluded by solid terrain, visible through holes and arches.
+	for i in 5:
+		var drift_x = fposmod(i*640-camera*.34+clock*19,3200)-640
+		halo(drift_x,935+38*sin(i*3.2+clock*.25),1260,535,Color(.55,.73,.74,.23))
+	halo(hero-camera,surface_y(hero)-110,610,440,Color(.72,.85,.75,.21))
 	puzzle()
+	draw_crossing()
 	lamp(212,met or blink<.32)
-	lamp(977,met and blink<.32)
+	lamp(977,met and (saved or blink<.32))
 	mirror_puzzle()
-	lamp(LAMP_X,reflected)
+	lamp(LAMP_X,saved and blink<.32)
+	lamp(END+75,done)
 	draw_friend()
 	draw_hero()
 	if landing > 0:
@@ -456,7 +960,7 @@ func _draw():
 		for i in 12:
 			var offset = (1 if i%2 else -1)*(14+age*(32+i*5))
 			var rise = sin(age*PI)*(9+i%5*6)
-			draw_circle(Vector2(impact_x-camera+offset*ACTOR_SCALE,GROUND-rise*ACTOR_SCALE),(2+i%3)*ACTOR_SCALE,Color(1,.91,.73,.7*(1-age)))
+			draw_circle(Vector2(impact_x-camera+offset*ACTOR_SCALE,surface_y(impact_x)-rise*ACTOR_SCALE),(2+i%3)*ACTOR_SCALE,Color(1,.91,.73,.7*(1-age)))
 	for i in 72:
 		var k = i%4
 		var x = fposmod(i*357.1-camera*(.25+k*.32)-clock*(12+k*4)+34*sin(clock*.7+i),2040)-60
@@ -477,13 +981,47 @@ func _draw():
 	elif met:
 		msg = "E  +  →    길게 눌러 병 밀기" if hero > 1250 and not filled else "→    다음 가로등까지"
 	if filled and fall == 1:
-		if box < BEAM_X:
-			msg = "E  +  →    상자를 빛 아래까지 밀기"
-		elif not reflected:
-			msg = "E를 놓았다가 다시 눌러 거울 돌리기" if hero >= box-165*ACTOR_SCALE else "→    거울 가까이 가기"
+		if not reflected:
+			msg = "빛을 유지해 센서 채우기" if sensor_charge > 0 else "E + ← / →   상자 옮기기     E 단독   회전 시작·멈춤"
 		else:
-			msg = "→    불이 켜진 가로등으로"
-	if done:
+			msg = "→    열린 문을 지나 가로등으로"
+	if saved:
+		if hero < 3510:
+			msg = "→    공중 데크로 올라가기"
+		elif hero < HURDLES[0]+42:
+			msg = "Space / ↑    달리면서 나뭇가지 넘기"
+		elif bridge < 1:
+			msg = "E   길게 눌러 다리 내리기" if hero >= BRIDGE-210 else "→    다리 앞 손잡이로"
+		elif hero < PITS[0].y:
+			msg = "Space   구덩이 앞에서 점프"
+		elif not unlocked:
+			msg = "점프 중 빛이 원 안에 들어오면  E"
+			if miss > 0:
+				msg = "원에 빛이 닿는 순간 공중에서  E"
+		elif hero < PITS[1].y:
+			msg = "→ + Space   구덩이를 넘고 바로 나뭇가지!"
+		else:
+			msg = "Space   마지막 나뭇가지 넘기" if hero < HURDLES[1]+42 else "→    마지막 가로등으로"
+	if hero >= RAMP_START:
+		msg = "Space   언덕 끝에서 건너뛰기" if hero < SKY_GAP.y else "→    내리막을 따라 가로등으로"
+	if hero >= SPIKES.x-145 and hero <= SPIKES.y:
+		msg = "Space   스파이크 뛰어넘기"
+	if on_rope(hero):
+		msg = "추가 올라가는 순간 통과!" if absf(hero-ROPE_GATE_STOP) < 12 else "외줄에서는 계속 움직이기"
+		var remaining = clampf(1-balance_time/BALANCE_LIMIT,0,1)
+		draw_rect(Rect2(865,989,190,5),Color("172526"))
+		draw_rect(Rect2(865,989,190*remaining,5),Color("dfb477"))
+	if swinging:
+		msg = "Space   반대편 발판 위에서 놓기" if hero >= SWING_GAP.y else "← / →   스윙하며 반대편 발판까지"
+	elif hero >= SWING_GRAB_START and hero <= SWING_GAP.x:
+		msg = "E를 누르고 다가가 로프 잡기"
+	if hero >= END and not friend_crossed:
+		msg = "친구가 건너오는 중"
+	if dropping > 0:
+		msg = "다시 한 번!"
+	if absf(hero-resting_at)<200 and warmth<1:
+		msg = "잠시 숨을 고르자"
+	elif done:
 		msg = "봄을 지나, 열람실로     ·     R   다시 시작"
 	caption(msg,960,968,31,Color("efeada"))
 	caption("첫 번째 봄     /     1학년",960,1026,21,Color("9ab5ac"))

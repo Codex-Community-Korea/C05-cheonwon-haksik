@@ -60,8 +60,8 @@ func check():
 	snapshot("push")
 	game.reset_checkpoint()
 	assert(game.met and not game.filled and game.bottle == 1640)
-	walk(game,600,true)
-	assert(game.box == game.BEAM_X and not game.reflected and not game.done)
+	walk(game,750,true)
+	assert(game.box > game.BEAM_X+game.BEAM_HALF_WIDTH and not game.reflected and not game.done)
 	game.reset_checkpoint()
 	assert(game.box == game.BOX_START and game.blink > 0 and game.met)
 	walk(game,440,true)
@@ -73,12 +73,145 @@ func check():
 	var paused = game.box
 	walk(game,20,false)
 	assert(game.box == paused)
-	walk(game,200,true)
+	walk(game,300,true)
 	assert(not game.reflected)
+	assert(game.reflected_direction().x < -.99)
+	game.step(1.0/60,0,false)
+	game.step(1.0/60,0,true)
+	for i in 470:
+		game.step(1.0/60,0,false)
+	assert(game.mirror_spin > 0 and not game.reflected and not game.mirror_lit())
+	for i in 55:
+		game.step(1.0/60,-1,true)
+	assert(game.mirror_lit() and not game.reflected)
+	assert(game.pulling_box and game.face == 1)
+	await process_frame
+	await process_frame
+	snapshot("pull")
+	walk(game,1,false)
+	assert(not game.pulling_box)
+	for i in 450:
+		if game.sensor_hit():
+			break
+		game.step(1.0/60,0,false)
+	assert(game.sensor_hit() and game.sensor_charge == 0)
+	game.step(1.0/60,0,true)
+	assert(game.sensor_charge > 0 and not game.reflected)
+	for i in 155:
+		game.step(1.0/60,0,false)
+	assert(game.reflected and not game.saved)
+	walk(game,50,false)
+	assert(game.gate == 1 and not game.saved)
+	await process_frame
+	await process_frame
+	snapshot("passage")
+	walk(game,150,false)
+	assert(game.hero == game.HURDLES[0]-42)
+	assert(game.surface_y(game.hero) <= game.GROUND-140)
+	await process_frame
+	await process_frame
+	snapshot("deck")
+	jump(game)
+	walk(game,120,false)
+	assert(game.hero == game.BRIDGE-95)
+	walk(game,55,true)
+	var progress = game.bridge
+	walk(game,20,false)
+	assert(progress > game.bridge and game.bridge > 0)
+	game.reset_checkpoint()
+	assert(game.saved and game.reflected and game.bridge == 0 and game.blink > 0)
+	run_to(game,game.HURDLES[0]-42)
+	jump(game)
+	run_to(game,game.BRIDGE-95)
+	walk(game,115,true)
+	assert(game.bridge == 1)
+	run_to(game,4430)
+	assert(game.dropping > 0)
+	walk(game,27,false)
+	assert(game.dropping == 0 and game.bridge == 1)
+	run_to(game,4350)
+	jump(game)
+	walk(game,100,false)
+	assert(game.hero == game.LOCK-85)
+	game.clock = 0
+	walk(game,1,true)
+	assert(not game.unlocked)
+	jump(game)
+	walk(game,22,false)
+	game.clock = PI/3.8
+	walk(game,1,true)
+	assert(game.miss > 0 and not game.unlocked)
+	await process_frame
+	await process_frame
+	snapshot("lock")
+	game.clock = 0
 	walk(game,1,false)
 	walk(game,1,true)
-	assert(game.reflected)
-	walk(game,150,false)
+	assert(game.unlocked)
+	run_to(game,5030)
+	assert(game.dropping > 0)
+	walk(game,27,false)
+	assert(game.unlocked and game.door_lift == 1)
+	run_to(game,4950)
+	jump(game)
+	run_to(game,5250)
+	jump(game)
+	run_to(game,6110)
+	assert(game.dropping > 0)
+	walk(game,27,false)
+	assert(game.hero < 5600 and game.hero >= game.RAMP_START)
+	run_to(game,6030)
+	assert(game.surface_y(game.hero) < game.GROUND-220)
+	jump(game)
+	walk(game,25,false)
+	await process_frame
+	await process_frame
+	snapshot("hill")
+	run_to(game,7000)
+	for i in 135:
+		game.step(1.0/60,0,false)
+		if game.dropping > 0:
+			break
+	assert(game.dropping > 0)
+	walk(game,27,false)
+	assert(game.hero == game.ROPE_START-55 and game.balance_time == 0)
+	run_to(game,game.ROPE_GATE_STOP)
+	assert(game.rope_gate_clearance() < 116)
+	walk(game,20,false)
+	assert(game.hero == game.ROPE_GATE_STOP and game.balance_time > 0 and game.dropping == 0)
+	run_to(game,game.ROPE_GATE+55)
+	assert(game.hero > game.ROPE_GATE)
+	run_to(game,game.SPIKES.x+1)
+	assert(game.dropping > 0)
+	walk(game,27,false)
+	assert(game.hero == game.SPIKES.x-125)
+	run_to(game,game.SPIKES.x-62)
+	jump(game)
+	run_to(game,game.SPIKES.y+25)
+	assert(game.dropping == 0)
+	run_to(game,game.SWING_GRAB_START-45)
+	walk(game,15,true)
+	assert(game.swinging)
+	var left = game.hero
+	for i in 120:
+		walk(game,1,false)
+		if game.hero >= game.SWING_GAP.y:
+			break
+	assert(game.hero > left and game.hero >= game.SWING_GAP.y)
+	await process_frame
+	await process_frame
+	snapshot("swing")
+	assert(game.friend_x < game.SWING_GAP.x)
+	jump(game)
+	var saw_friend_on_rope = false
+	for i in 300:
+		walk(game,1,false)
+		if game.friend_x > game.SWING_GAP.x and game.friend_x < game.SWING_GAP.y:
+			assert(game.friend_air > 0 and is_equal_approx(game.friend_x,game.swing_grip().x))
+			saw_friend_on_rope = true
+	assert(saw_friend_on_rope and game.friend_crossed)
+	assert(game.swing_passed and not game.swinging)
+	assert(game.warmth == 1)
 	assert(game.done and game.filled and game.fall == 1)
 	await process_frame
 	await process_frame
@@ -88,6 +221,19 @@ func check():
 	await process_frame
 	print("SPRING PASS")
 	quit()
+
+func jump(game):
+	var input = InputEventKey.new()
+	input.pressed = true
+	input.keycode = KEY_SPACE
+	game._unhandled_key_input(input)
+
+func run_to(game,x):
+	for i in 240:
+		if game.hero >= x or game.dropping > 0:
+			return
+		walk(game,1,false)
+	assert(false,"Blocked before "+str(x)+" at "+str(game.hero))
 
 func walk(game,frames,action):
 	for i in frames:
