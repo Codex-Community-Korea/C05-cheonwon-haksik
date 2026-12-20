@@ -887,9 +887,9 @@ func draw_friend(depth := 0.0, spring_jumps := true, crouch := 0.0):
 		draw_phone_pose()
 		return
 	var direction = friend_face
-	var opacity = 1.-smoothstep(.18,1.,depth)
-	var feet_y = surface_y(friend_x)-depth*17
-	scale_px *= 1.-depth*.24
+	var opacity = 1.-smoothstep(.0,.72,depth)
+	var feet_y = surface_y(friend_x)-depth*24
+	scale_px *= 1.-depth*.16
 	halo(friend_x-camera,feet_y,144*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58*opacity))
 	var hop = 0.0
 	for center in [3610,4490,5095,5410,6170,7795,8650,8970,10360]:
@@ -898,7 +898,18 @@ func draw_friend(depth := 0.0, spring_jumps := true, crouch := 0.0):
 		hop = 0
 	draw_set_transform(Vector2(friend_x-camera,feet_y-maxf(hop,friend_air)),direction*crouch*.98,Vector2(direction,1)*scale_px)
 	var dst = Rect2(left-FRIEND_ANCHORS[frame],-feet,390,656)
-	draw_texture_rect_region(FRIEND,dst,src,Color(0,0,0,opacity))
+	if depth == 0:
+		draw_texture_rect_region(FRIEND,dst,src,Color.BLACK)
+	else:
+		# Let the light cover the feet first, then the shoulders and head.
+		var corners = PackedVector2Array()
+		var uv = PackedVector2Array()
+		for point in [Vector2.ZERO,Vector2.RIGHT,Vector2.ONE,Vector2.DOWN]:
+			corners.append(dst.position+point*dst.size)
+			uv.append((src.position+point*src.size)/FRIEND.get_size())
+		var head = Color(0,0,0,1.-smoothstep(.25,1.,depth))
+		var feet_color = Color(0,0,0,1.-smoothstep(.02,.65,depth))
+		draw_polygon(corners,PackedColorArray([head,head,feet_color,feet_color]),uv,FRIEND)
 	draw_set_transform(Vector2.ZERO)
 
 func draw_assisting_friend():

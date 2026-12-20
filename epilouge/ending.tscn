@@ -1,0 +1,21 @@
+[gd_scene load_steps=17 format=3]
+
+[ext_resource type="PackedScene" path="res://prologue/player.tscn" id="player"]
+[ext_resource type="Texture2D" path="res://epilouge/epilouge-01.png" id="cut0"]
+[ext_resource type="Texture2D" path="res://epilouge/epilouge-02.png" id="cut1"]
+[ext_resource type="Texture2D" path="res://epilouge/epilouge-03.png" id="cut2"]
+[ext_resource type="Texture2D" path="res://epilouge/epilouge-04.png" id="cut3"]
+[ext_resource type="Texture2D" path="res://epilouge/epilouge-05.png" id="cut4"]
+[ext_resource type="Texture2D" path="res://epilouge/epilouge-06.png" id="cut5"]
+[ext_resource type="Texture2D" path="res://epilouge/epilouge-07.png" id="cut6"]
+[ext_resource type="Texture2D" path="res://epilouge/epilouge-08.png" id="cut7"]
+[ext_resource type="Texture2D" path="res://epilouge/epilouge-09.png" id="cut8"]
+[ext_resource type="Texture2D" path="res://epilouge/epilouge-10.png" id="cut9"]
+[ext_resource type="Texture2D" path="res://epilouge/epilouge-11.png" id="cut10"]
+[ext_resource type="Texture2D" path="res://epilouge/epilouge-12.png" id="cut11"]
+[ext_resource type="Texture2D" path="res://epilouge/epilouge-13.png" id="cut12"]
+[ext_resource type="Texture2D" path="res://epilouge/epilouge-14.png" id="cut13"]
+[ext_resource type="Texture2D" path="res://epilouge/epilouge-15.png" id="cut14"]
+
+[node name="Epilogue" instance=ExtResource("player")]
+ending = Array[Texture2D]([ExtResource("cut0"), ExtResource("cut1"), ExtResource("cut2"), ExtResource("cut3"), ExtResource("cut4"), ExtResource("cut5"), ExtResource("cut6"), ExtResource("cut7"), ExtResource("cut8"), ExtResource("cut9"), ExtResource("cut10"), ExtResource("cut11"), ExtResource("cut12"), ExtResource("cut13"), ExtResource("cut14")])

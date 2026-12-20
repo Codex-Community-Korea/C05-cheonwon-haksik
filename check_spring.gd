@@ -375,28 +375,26 @@ func check():
 			game.advance_room(1.0/60,1,false)
 		game.advance_room(1.0/60,0,true)
 		assert(game.flight == index)
-		for i in 180:
+		for i in 90:
 			game.advance_room(1.0/60,0,true)
-		assert(game.flight == index and game.paper_height > 100)
-		game.queue_redraw()
-		await process_frame
-		await process_frame
-		snapshot("paper"+str(index))
-		if index == 1:
-			assert(game.library_saved)
-			game.advance_room(1.0/60,0,false)
+		assert(game.flight == index and game.page == 0)
+		var path = [1,2,4,3,4,5] if index == 0 else [1,2,4,2,3,2,4,5]
+		for next in path:
+			if game.page == 4 and game.lights != game.GOALS[index]:
+				select_page(game,5)
+				game.advance_room(1.0/60,0,true)
+				assert(game.target_page == 4)
+			select_page(game,next)
 			game.advance_room(1.0/60,0,true)
-			for i in 150:
+			for frame in 85:
+				game.clock += 1.0/60
 				game.advance_room(1.0/60,0,false)
-			assert(game.hero == game.DESK_LAMP and game.flight == -1)
-			for i in 70:
-				game.advance_room(1.0/60,1,false)
-			game.advance_room(1.0/60,0,true)
-			assert(game.flight == 1)
-			for i in 180:
-				game.advance_room(1.0/60,0,false)
-		for i in 270:
-			game.advance_room(1.0/60,0,false)
+			assert(game.page == next)
+			if next == 1:
+				game.queue_redraw()
+				await process_frame
+				await process_frame
+				snapshot("paper"+str(index))
 		game.advance_room(1.0/60,0,true)
 		assert(game.flight == -1 and game.delivered == index+1)
 	for i in 160:
@@ -534,7 +532,13 @@ func check():
 	await process_frame
 	await process_frame
 	snapshot("dining-door")
-	for i in 145:
+	for i in 76:
+		game.advance_room(1.0/60,0,false)
+	game.queue_redraw()
+	await process_frame
+	await process_frame
+	snapshot("threshold")
+	for i in 110:
 		game.advance_room(1.0/60,0,false)
 	assert(game.door_depth == 1 and game.hero == game.DOOR_STOP and game.altitude == 0)
 	game.advance_room(1.0/60,-1,false)
@@ -544,13 +548,17 @@ func check():
 	assert(game.hero == game.DOOR_CONTACT and game.ending_time >= 0)
 	await process_frame
 	await process_frame
+	for i in 105:
+		game._physics_process(1.0/60)
+	await process_frame
+	await process_frame
 	snapshot("closed")
-	for i in 106:
+	for i in 175:
 		game._physics_process(1.0/60)
 	await process_frame
 	await process_frame
 	snapshot("bloom-final")
-	for i in 150:
+	for i in 246:
 		game._physics_process(1.0/60)
 	assert(game.hero == game.DOOR_CONTACT and game.shade.get_shader_parameter("whiteout") == 1.0)
 	await process_frame
@@ -564,6 +572,15 @@ func check():
 	await process_frame
 	print("SPRING PASS")
 	quit()
+
+func select_page(game,next):
+	game.advance_room(1.0/60,0,false)
+	for i in 3:
+		if game.ROUTES[game.flight][game.page][game.choice] == next:
+			return
+		game.advance_room(1.0/60,1,false)
+		game.advance_room(1.0/60,0,false)
+	assert(false)
 
 func jump(game):
 	var input = InputEventKey.new()

@@ -3,15 +3,15 @@
 importer="texture"
 type="CompressedTexture2D"
 uid="uid://dk54pcxrr3kg"
-path="res://.godot/imported/KakaoTalk_20261220_121702178.png-83762839a9dd8a34a6249dc7413bde6b.ctex"
+path="res://.godot/imported/prolouge-06.png-1585d31f8c7f4e5f33ea68d421deec41.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://prologue/KakaoTalk_20261220_121702178.png"
-dest_files=["res://.godot/imported/KakaoTalk_20261220_121702178.png-83762839a9dd8a34a6249dc7413bde6b.ctex"]
+source_file="res://prologue/prolouge-06.png"
+dest_files=["res://.godot/imported/prolouge-06.png-1585d31f8c7f4e5f33ea68d421deec41.ctex"]
 
 [params]
 

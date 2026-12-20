@@ -3,7 +3,22 @@ extends "res://spring.gd"
 const LIBRARY_WIDTH = 5550.0
 const DESK_LAMP = 2670.0
 const CHASMS = [Vector2(900,2260), Vector2(3110,4650)]
-const FLIGHT_SECONDS = [5.2,6.4]
+# Each page links to its neighbours. The last link opens when every seal is lit.
+const ROUTES = [
+	[[1],[2,3,0],[4,1],[4,1],[5,2,3],[4]],
+	[[1],[2,3,0],[4,3,1],[2,1],[5,2],[4]]
+]
+const SEALS = [[0,0,1,2,0,0],[0,3,6,2,0,0]]
+const GOALS = [3,7]
+const HEIGHTS = [[30,195,480,91,290,38],[30,330,540,120,265,38]]
+const FRACTIONS = [0.,.23,.49,.49,.74,1.]
+var page := 0
+var target_page := 0
+var choice := 0
+var lights := 0
+var travel_time := 0.0
+var previous_axis := 0
+var flash := 0.0
 var flight := -1
 var flight_time := 0.0
 var board_from := 0.0
@@ -31,11 +46,32 @@ func library_floor(wx:float) -> float:
 		return GROUND-paper_height+(wx-hero+45)*bank
 	return GROUND
 
-func board_sheet(index:int):
+func hover_offset(index:int) -> Vector2:
+	var time = clock+index*2.3
+	return Vector2(10*sin(time*1.45),-30-9*sin(time*2.1)-2*sin(time*4.3))
+
+func hover_bank(index:int) -> float:
+	return .075*sin(clock*2.1+index*4.83+.9)
+
+func sheet_position(section:int,number:int) -> Vector2:
+	var id = section*6+number
+	var x = lerpf(dock(section),CHASMS[section].y+125,FRACTIONS[number])
+	return Vector2(x,GROUND-HEIGHTS[section][number]+30)+hover_offset(id)
+
+func route_curve(a:Vector2,b:Vector2,t:float) -> Vector2:
+	var bend = Vector2(105,0) if absf(a.x-b.x)<80 else Vector2(0,-88)
+	return a.lerp(b,t)+bend*sin(PI*t)
+
+func board_sheet(index:int,axis:float):
 	flight = index
 	flight_time = 0
 	board_from = hero
 	friend_from = friend_x
+	page = 0
+	target_page = 0
+	lights = 0
+	choice = 0
+	previous_axis = int(signf(axis))
 	face = 1
 	friend_face = 1
 	speed = 0
@@ -43,46 +79,64 @@ func board_sheet(index:int):
 	landing = 0
 	chime(587)
 
-func hover_offset(index:int) -> Vector2:
-	var time = clock+index*2.3
-	return Vector2(10*sin(time*1.45),-30-7*sin(time*2.1)-2*sin(time*4.3))
+func select_route(direction:int):
+	if flight_time >= .45 and page == target_page:
+		choice = posmod(choice+direction,ROUTES[flight][page].size())
 
-func hover_bank(index:int) -> float:
-	return .075*sin(clock*2.1+index*4.83+.9)
+func leave_sheet():
+	delivered = flight+1
+	altitude = (paper_height-45*bank)/ACTOR_SCALE
+	friend_air = paper_height+46*bank
+	lift = 235
+	flight = -1
+	surf = 0
+	sparks = 1
+	chime(784)
 
-func ride_sheet(dt:float,pressed:bool):
+func ride_sheet(dt:float,pressed:bool,axis:float):
 	flight_time += dt
 	var board = smoothstep(0,.45,flight_time)
-	var t = clampf((flight_time-.45)/FLIGHT_SECONDS[flight],0,1)
-	var travel = t*t*(3.-2.*t)
-	var wave = sin(t*PI)
-	var lift_height = 185.+65.*flight+62.*sin(t*TAU*(1+flight))
-	var end:float = CHASMS[flight].y+170
-	var drift = hover_offset(flight)
-	hero = lerpf(board_from,lerpf(dock(flight),end,travel)+drift.x,board)
+	var direction = int(signf(axis))
+	if direction != 0 and previous_axis != direction:
+		select_route(direction)
+	previous_axis = direction
+	if pressed and board == 1 and page == target_page:
+		if page == 5:
+			leave_sheet()
+			return
+		var next:int = ROUTES[flight][page][choice]
+		if next == 5 and lights != GOALS[flight]:
+			flash = .55
+			chime(165)
+		else:
+			target_page = next
+			travel_time = 0
+			chime(440)
+	travel_time += dt
+	var t = smoothstep(0,1.35,travel_time) if page != target_page else 0.
+	var arc = sin(PI*t)
+	var pos = route_curve(sheet_position(flight,page),sheet_position(flight,target_page),t)
+	hero = lerpf(board_from,pos.x,board)
 	friend_x = lerpf(friend_from,hero-FOLLOW_GAP,board)
-	paper_height = board*(-drift.y+wave*lift_height)+sin(board*PI)*38.
-	bank = board*hover_bank(flight)+wave*.14*sin(t*TAU*(2+flight)-1.4)
+	paper_height = board*(GROUND-pos.y)+sin(board*PI)*38.
+	bank = board*lerpf(hover_bank(flight*6+page),hover_bank(flight*6+target_page),t)-.12*arc*cos(PI*t)
 	surf = board
 	friend_motion = move_toward(friend_motion,0,dt*6)
 	motion.advance(dt,0,0,false,false)
 	jump_buffer = 0
-	if not pressed:
-		return
-	var complete:bool = hero >= CHASMS[flight].y+110
-	altitude = (paper_height-45*bank)/ACTOR_SCALE
-	friend_air = paper_height+46*bank
-	lift = 235
-	if complete:
-		delivered = flight+1
-		sparks = 1
-		chime(784)
-	flight = -1
-	surf = 0
-	paper_height = 0
-	bank = 0
+	if t == 1:
+		page = target_page
+		choice = 0
+		var mask:int = SEALS[flight][page]
+		if mask:
+			lights = (lights | mask) if flight == 0 else (lights ^ mask)
+			sparks = 1
+			chime(880 if lights == GOALS[flight] else 659)
+		if page == 4 and lights != GOALS[flight]:
+			choice = 1
 
-func library_step(dt:float,pressed:bool) -> bool:
+func library_step(dt:float,pressed:bool,axis:float) -> bool:
+	flash = maxf(0,flash-dt)
 	blink = maxf(0,blink-dt)
 	warmth = minf(1,warmth+dt)
 	sparks = maxf(0,sparks-dt)
@@ -105,12 +159,12 @@ func library_step(dt:float,pressed:bool) -> bool:
 			blink = .55
 		return true
 	if flight >= 0:
-		ride_sheet(dt,pressed)
+		ride_sheet(dt,pressed,axis)
 		return true
 	if pressed and altitude == 0 and windup == 0:
 		for i in CHASMS.size():
 			if absf(hero-dock(i)) <= 105:
-				board_sheet(i)
+				board_sheet(i,axis)
 				return true
 	return false
 
@@ -131,6 +185,7 @@ func check_library_floor():
 
 func draw_library():
 	draw_loose_pages()
+	draw_floating_supplies()
 	for wx in [465,2460,2870,4890,5440]:
 		draw_study_desk(wx-camera,wx)
 
@@ -150,44 +205,104 @@ func draw_library():
 			for row in 4:
 				draw_rect(Rect2(-18,-9+row*5,32,2),Color("132134"))
 		draw_set_transform(Vector2.ZERO)
-		if flight == i and flight_time >= .45:
-			draw_sheet(Vector2(hero-45-camera,GROUND-paper_height),bank,true)
-		elif i >= delivered:
-			var center = Vector2(dock(i)-45-camera,GROUND)+hover_offset(i)
-			draw_sheet(center,hover_bank(i),false)
+		if i >= delivered and right > -280 and left < 2220:
+			draw_routes(i)
 	checkpoint_lantern(DESK_LAMP,library_saved and (blink < .2 or blink > .4))
 	if sparks > 0:
 		for i in 3:
 			var angle = i*TAU/3.+clock*3.
-			var pos = Vector2(hero-camera,GROUND-55)+Vector2.from_angle(angle)*(95*sparks)
+			var pos = Vector2(hero-camera,library_floor(hero)-55)+Vector2.from_angle(angle)*(95*sparks)
 			halo(pos.x,pos.y,54,54,Color(1,.83,.44,sparks))
 			draw_circle(pos,3,Color(1,.95,.75,sparks))
 
-func draw_sheet(center:Vector2,angle:float,riding:bool):
-	var docked:bool = not riding or flight_time >= FLIGHT_SECONDS[flight]+.45
-	if docked:
-		var pulse = .5+.5*sin(clock*4.)
-		var tip = center+Vector2(88,0).rotated(atan(angle))
-		halo(tip.x,tip.y,95,68,Color(1,.84,.49,.38+.37*pulse))
-		draw_circle(tip,3+2*pulse,Color("ffebad"))
-	else:
-		for i in 18:
+func draw_seals(center:Vector2,section:int,mask:int,goal:bool):
+	var count = 2+section
+	if goal:
+		draw_rect(Rect2(center-Vector2(60,17),Vector2(120,34)),Color(.035,.07,.12,.82))
+		draw_line(center+Vector2(-59,17),center+Vector2(59,17),Color("e9c987"),2)
+	for i in count:
+		var pos = center+Vector2((i-(count-1)*.5)*29,0)
+		var active = (mask & (1<<i)) != 0
+		var ink = Color("ffe198") if active else Color("70889e")
+		if goal and flash > 0 and not active:
+			ink = Color("ff9377")
+		if active:
+			halo(pos.x,pos.y,58,58,Color(1,.72,.3,.75))
+		draw_circle(pos,11,Color("101b2a"))
+		draw_arc(pos,9,0,TAU,24,ink,1.6,true)
+		if active:
+			draw_circle(pos,5,ink)
+
+func draw_routes(section:int):
+	var points = PackedVector2Array()
+	for n in ROUTES[section].size():
+		points.append(sheet_position(section,n)-Vector2(camera+45,0))
+	var here = flight == section
+	var selected = -1
+	if here and page == target_page and page != 5:
+		selected = ROUTES[flight][page][choice]
+	for n in ROUTES[section].size():
+		for other in ROUTES[section][n]:
+			if other <= n:
+				continue
+			var chosen = selected >= 0 and ((page == n and selected == other) or (page == other and selected == n))
+			var dots = 24
+			for j in dots:
+				var t = (j+fposmod(clock*4,1.))/dots
+				if chosen and page == other:
+					t = 1.-t
+				var pos = route_curve(points[n],points[other],t)
+				draw_circle(pos,3.4 if chosen else 2.,Color("ffe19b") if chosen else Color(.79,.9,1,.72))
+	for n in ROUTES[section].size():
+		var pos = points[n]
+		if n == selected or (n == 0 and not here) or (here and page == 5 and n == 5):
+			halo(pos.x,pos.y,345,110,Color(1,.74,.31,.58+.18*sin(clock*4)))
+			draw_line(pos+Vector2(-70,25),pos+Vector2(70,25),Color("ffdc8c"),3,true)
+		var scale_factor = 1.0
+		if here and flight_time >= .45:
+			if n == page:
+				scale_factor = smoothstep(.25,.85,travel_time) if page != target_page else 0.
+			elif n == target_page:
+				scale_factor = 1.-smoothstep(.5,1.15,travel_time)
+		if scale_factor > .02:
+			draw_sheet(pos,hover_bank(section*6+n),false,scale_factor)
+		if SEALS[section][n]:
+			draw_seals(pos+Vector2(0,49),section,SEALS[section][n],false)
+		if n == 4:
+			draw_seals(pos+Vector2(0,-167),section,lights if here else 0,true)
+		if n == 5 and (not here or lights != GOALS[section]):
+			var lock = pos+Vector2(0,-48)
+			draw_arc(lock,12,PI,TAU,20,Color("f3ce93"),4,true)
+			draw_rect(Rect2(lock-Vector2(16,1),Vector2(32,22)),Color("f3ce93"))
+			draw_circle(lock+Vector2(0,8),4,Color("27303e"))
+	if here and flight_time >= .45:
+		draw_sheet(Vector2(hero-camera-45,GROUND-paper_height),bank,page != target_page)
+
+func draw_sheet(center:Vector2,angle:float,riding:bool,scale_factor:=1.0):
+	if riding:
+		var trail = (sheet_position(flight,page)-sheet_position(flight,target_page)).normalized()
+		for i in 14:
 			var age = fposmod(clock*1.4+i*.37,1.)
-			var mote = center+Vector2(-95-age*215,18+sin(i*7+age*3)*age*52)
+			var mote = center+trail*(70+age*140)+Vector2(0,18+sin(i*7+age*3)*age*52)
 			draw_circle(mote,1+i%3,Color(.78,.91,1,.75*(1-age)))
-	halo(center.x,center.y,440,145,Color(.69,.87,1,.43))
-	draw_set_transform(center,atan(angle))
-	var curl = 7*sin(clock*4)
-	var page = PackedVector2Array([Vector2(-124,-9+curl),Vector2(-87,0),Vector2(87,0),
-		Vector2(124,-12-curl),Vector2(99,43),Vector2(-92,43)])
-	draw_colored_polygon(page,Color.BLACK)
-	draw_polyline(page,Color("bfd9eb"),1.6,true)
-	draw_line(Vector2(-85,7),Vector2(-34,7),Color("c2cbd4"),3)
-	for row in 6:
-		for col in 12:
-			var start = Vector2(-85+col*14,13+row*5)
-			draw_line(start,start+Vector2(6+(row*3+col*5)%8,0),Color("84909d"),1.6)
-	draw_colored_polygon(PackedVector2Array([Vector2(99,43),Vector2(78,43),Vector2(99,28)]),Color("a1b2be"))
+	draw_set_transform(center,atan(angle),Vector2.ONE*scale_factor)
+	var ink = Color("202433")
+	var rim = Color("bfd6e5")
+	var curl = 6*sin(clock*3.2+angle*8.)
+	for i in 22:
+		var x = -110+i*10
+		var y = -pow(absf(x/110.),4)*(12+curl)+sin(x*.037+clock*3)*1.6
+		var end_y = -pow(absf((x+10)/110.),4)*(12+curl)+sin((x+10)*.037+clock*3)*1.6
+		var a = Vector2(x,y)
+		var b = Vector2(x+10,end_y)
+		var offset = Vector2(-8,21)
+		draw_colored_polygon(PackedVector2Array([a,b,b+offset,a+offset]),rim)
+		draw_line(a,b,Color("edf4ef"),2,true)
+		draw_line(a+offset,b+offset,ink,2,true)
+		if i > 0 and i < 21:
+			for row in 4:
+				var start = a+offset*(.24+.17*row)
+				draw_line(start,start+Vector2(5+(row+i*3)%5,0),ink,1.4)
 	draw_set_transform(Vector2.ZERO)
 
 func draw_loose_pages():
@@ -238,3 +353,83 @@ func draw_study_desk(x:float,seed_value:int):
 	draw_rect(Rect2(bulb-Vector2(22,3),Vector2(44,5)),Color("f2d699"))
 	draw_colored_polygon(PackedVector2Array([bulb+Vector2(-27,0),bulb+Vector2(-17,-17),
 		bulb+Vector2(16,-17),bulb+Vector2(28,0)]),wood)
+
+
+func draw_floating_supplies():
+	for i in 16:
+		var depth = (i*7%5)/4.0
+		var time = clock*(.33+.13*depth)+i*3.7
+		var x = 160+i*355-camera*(.74+.045*depth)+32*sin(time)
+		if x < -160 or x > 2080:
+			continue
+		var y = [203,435,132,568,270,163,460][i%7]+30*cos(time*1.4)
+		var size = .61+.35*depth
+		var alpha = .43+.23*depth
+		var tilt = .23*sin(time*.85)+(.28 if i%2 else -.25)
+		halo(x,y,290*size,225*size,Color(.53,.8,1,.17))
+		draw_set_transform(Vector2(x,y),tilt,Vector2.ONE*size)
+		if i%3 == 1:
+			draw_calculator(alpha,time)
+		else:
+			draw_textbook(alpha,time,i%2)
+		draw_set_transform(Vector2.ZERO)
+
+func draw_textbook(alpha:float,time:float,subject:int):
+	var paper = Color(.68,.79,.85,alpha)
+	var ink = Color(.12,.24,.34,alpha)
+	var cover = Color(.26,.37,.51,alpha) if subject else Color(.48,.37,.32,alpha)
+	for side in [-1,1]:
+		var lift_y = -11+7*sin(time*1.8+side)
+		var outer = Vector2(72*side,lift_y)
+		var spine = Vector2(0,43)
+		var page = PackedVector2Array([spine,Vector2(0,-40),outer+Vector2(0,-43),
+			outer+Vector2(0,40)])
+		for layer in [3,2,1,0]:
+			var offset = Vector2(side*layer,layer*3)
+			var sheet = PackedVector2Array()
+			for point in page:
+				sheet.append(point+offset)
+			draw_colored_polygon(sheet,cover if layer==3 else paper)
+			draw_polyline(sheet,ink,1.3,true)
+		for row in 10:
+			if side == 1 and row < 7:
+				continue
+			var start = Vector2(8*side,-31+row*7)
+			var length = .48 if row%4 == 3 else .74
+			draw_line(start,start+outer*length,ink,3 if row==0 else 1.5,true)
+		var center = Vector2(36,-15+lift_y*.5)
+		if side == 1 and subject == 0:
+			draw_line(center+Vector2(-24,13),center+Vector2(25,13),ink,2)
+			draw_line(center+Vector2(-18,19),center+Vector2(-18,-20),ink,2)
+			var curve = PackedVector2Array()
+			for u in range(-20,23):
+				curve.append(center+Vector2(u,9-u*u*.052))
+			draw_polyline(curve,ink,2,true)
+		elif side == 1:
+			for orbit in 3:
+				var ring = PackedVector2Array()
+				for step in 33:
+					var a = TAU*step/32
+					ring.append(center+Vector2(22*cos(a),8*sin(a)).rotated(orbit*PI/3))
+				draw_polyline(ring,ink,1.6,true)
+			draw_circle(center,3,ink)
+	draw_line(Vector2(-6,35),Vector2(-8+6*sin(time*2),75),Color(.91,.64,.36,alpha),6,true)
+
+func draw_calculator(alpha:float,time:float):
+	var ink = Color(.07,.14,.24,alpha)
+	var rim = Color(.63,.76,.82,alpha)
+	draw_rect(Rect2(-39,-73,78,146),ink)
+	draw_rect(Rect2(-39,-73,78,146),rim,false,2)
+	draw_rect(Rect2(-31,-62,62,25),Color(.58,.79,.74,alpha))
+	draw_string(ThemeDB.fallback_font,Vector2(-28,-44),"3.14159",HORIZONTAL_ALIGNMENT_RIGHT,55,14,ink)
+	for row in 7:
+		for col in 5:
+			var key = Vector2(-31+col*13,-28+row*13)
+			var color = rim if row >= 2 else Color(.32,.51,.62,alpha)
+			if col == 4 and row >= 5:
+				color = Color(1,.68,.39,alpha)
+			draw_rect(Rect2(key,Vector2(10,8)),color)
+			draw_line(key+Vector2(3,4),key+Vector2(7,4),ink,1)
+	for i in 4:
+		var pos = Vector2(14+17*i+6*sin(time+i),-90-15*i+8*cos(time+i))
+		draw_string(ThemeDB.fallback_font,pos,["3","1","4","1"][i],HORIZONTAL_ALIGNMENT_LEFT,-1,18,Color(rim,alpha*(.85-.16*i)))
