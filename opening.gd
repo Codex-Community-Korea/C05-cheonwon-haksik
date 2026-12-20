@@ -1,4 +1,4 @@
-extends "res://lab.gd"
+extends "res://city.gd"
 
 enum Phase { EXIT, ROAD, LIGHT, SPRING, LIBRARY, LAB, CITY }
 const POST = 2680.0
@@ -13,7 +13,7 @@ const NIGHT = Color("101010")
 const SCREEN = Rect2(0,0,1920,1080)
 const TRANSITION_TIME = 3.6
 const SPRING_REVEAL_TIME = 4.2
-const ROOM_LENGTH = 3100.0
+const ROOM_LENGTH = 13100.0
 const ROOM_SPEED = {Phase.LIBRARY: 300, Phase.LAB: 260, Phase.CITY: 230}
 const ROOM_EXIT = ROOM_LENGTH - 335.0
 const DOOR_STOP = ROOM_EXIT - 165.0
@@ -133,6 +133,8 @@ func _unhandled_key_input(event):
 		elif event.keycode == KEY_DOWN:
 			if phase == Phase.LAB:
 				begin_lab_slide()
+			elif phase == Phase.CITY:
+				begin_city_slide()
 			else:
 				begin_slide()
 		elif event.keycode in [KEY_UP,KEY_SPACE]:
@@ -162,6 +164,7 @@ func skip_stage():
 		phase = next_stage()
 	reset_library()
 	reset_lab(false)
+	reset_city(false)
 	ending_time = -1.0
 	shade.set_shader_parameter("whiteout",-1.0)
 	door_time = -1.0
@@ -230,6 +233,8 @@ func advance_passage(dt):
 		if DisplayServer.get_name() != "headless":
 			shade.set_shader_parameter("previous_scene",ImageTexture.create_from_image(get_viewport().get_texture().get_image()))
 		phase = next_stage()
+		if phase == Phase.CITY:
+			reset_city(false)
 		passage_time = 0
 		hero -= camera
 		friend_x -= camera
@@ -270,6 +275,11 @@ func advance_door(dt):
 	advance_friend_pose(dt,distance)
 
 func advance_room(dt,axis,action,vertical:=0.0):
+	if phase == Phase.CITY and dropping > 0:
+		dropping += dt
+		if dropping > .35:
+			reset_city(true)
+		return
 	if phase == Phase.LAB and grab_time >= 0:
 		advance_robot_throw(dt)
 		return
@@ -291,12 +301,28 @@ func advance_room(dt,axis,action,vertical:=0.0):
 		return
 	var before = hero
 	var previous_height = altitude*ACTOR_SCALE
-	advance_jump(dt)
-	move_runner(dt,axis,ROOM_SPEED[phase],2200,action)
+	if phase != Phase.CITY or not ride_cable(dt,axis):
+		var sliding_under = phase == Phase.CITY and under_shutter(hero)
+		if sliding_under:
+			jump_buffer = 0
+			slide_left = maxf(slide_left,.36)
+		advance_jump(dt)
+		var target_speed:float = ROOM_SPEED[phase]
+		if phase == Phase.CITY and rush_start >= 0 and door_time < 0 and hero >= CLOCK_APPROACH:
+			target_speed = lerpf(target_speed,RUSH_SPEED,smoothstep(0,.42,city_time-rush_start))
+		if phase == Phase.CITY and cable_landing > 0:
+			if hero >= cable_landing or altitude == 0:
+				cable_landing = 0
+			else:
+				axis = 1
+				target_speed = 300
+		move_runner(dt,axis,target_speed,2200,action and not sliding_under)
 	var limit = room_lamp()-75
 	if phase == Phase.CITY:
 		limit = DOOR_CONTACT if door_depth == 1 else DOOR_STOP
 	hero = clampf(hero+speed*dt,90,limit)
+	if phase == Phase.CITY and city_step(dt,previous_height,pressed):
+		return
 	if phase == Phase.LAB and lab_step(dt,before,action,previous_height,axis):
 		return
 	if phase == Phase.LIBRARY:
@@ -317,7 +343,9 @@ func advance_room(dt,axis,action,vertical:=0.0):
 		return
 	var old = friend_x
 	var gap = hero-friend_x
-	if absf(gap)>FOLLOW_GAP and gap*(hero-before)>0:
+	if phase == Phase.CITY:
+		follow_city(dt)
+	elif absf(gap)>FOLLOW_GAP and gap*(hero-before)>0:
 		friend_x = move_toward(friend_x,hero-signf(gap)*FOLLOW_GAP,dt*380)
 	if phase == Phase.LAB:
 		follow_lab_route()
@@ -326,7 +354,8 @@ func advance_room(dt,axis,action,vertical:=0.0):
 	var height = advance_lab_hop(dt,old) if phase == Phase.LAB else friend_air
 	if hop_duration > 0:
 		friend_face = signf(hop_end.x-hop_start.x)
-	advance_friend_pose(dt,absf(friend_x-old),height)
+	if phase != Phase.CITY:
+		advance_friend_pose(dt,absf(friend_x-old),height)
 	camera = lerpf(camera,clampf(hero-740,0,room_width()-1920),1-exp(-dt*5))
 	if phase == Phase.CITY and hero >= DOOR_STOP:
 		door_time = 0
@@ -488,6 +517,7 @@ func _draw():
 		var scroll = clampf(2*camera/(room_width()-1920)-1,-1,1)
 		draw_vista(phase-Phase.LIBRARY,scroll,clock)
 		if phase == Phase.CITY:
+			draw_city()
 			lamp(FINAL_LAMP,ending_time >= LAMP_ON)
 			draw_dining_door()
 		else:
@@ -500,7 +530,7 @@ func _draw():
 		if phase == Phase.LAB:
 			draw_lab_friend()
 		elif door_depth < 1:
-			draw_friend(door_depth)
+			draw_friend(door_depth,city_friend_crouch() if phase == Phase.CITY else 0.0)
 			if door_depth > 0:
 				var veil = sin(door_depth*PI)
 				halo(ROOM_EXIT-camera,GROUND-48,132,189,Color(1,.86,.65,.38*veil))

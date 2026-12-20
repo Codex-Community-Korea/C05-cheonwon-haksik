@@ -788,9 +788,7 @@ func check():
 	for i in 265:
 		game._physics_process(1.0/60)
 	assert(game.phase == game.Phase.CITY and game.hero == game.START_HERO)
-	for i in 660:
-		game.advance_room(1.0/60,1,false)
-	game.advance_room(1.0/60,0,true)
+	await run_city(game)
 	assert(game.hero == game.DOOR_STOP and game.door_time >= 0)
 	jump(game)
 	for i in 65:
@@ -943,3 +941,179 @@ func snapshot(label):
 		img.resize(800,450)
 		img.save_png("user://"+label+".png")
 
+
+
+func run_city(game):
+	var dt = 1.0/60
+	for i in 400:
+		game.advance_room(dt,1,true)
+	assert(game.pressure == 0 and not game.toppled[0] and game.hero == game.DESKS[0]-76)
+	game.advance_room(dt,1,false)
+	game.advance_room(dt,1,true)
+	var tapped = game.pressure
+	game.advance_room(dt,1,true)
+	assert(tapped > game.pressure and game.pressure > 0)
+	for tick in 60:
+		game.advance_room(dt,1,true)
+	assert(game.pressure == 0 and not game.toppled[0])
+	for tick in 120:
+		game.advance_room(dt,1,tick%20 == 0)
+	assert(game.pressure < .13 and not game.toppled[0])
+	game.toppled = [true,true,false]
+	for shutter in game.LOW_SHUTTERS:
+		game.hero = shutter-110
+		for tick in 45:
+			game.advance_room(dt,1,false)
+		assert(game.hero == shutter-game.SHUTTER_HALF and game.speed == 0)
+		game.begin_city_slide()
+		for tick in 48:
+			game.advance_room(dt,1,false)
+		assert(game.hero > shutter+game.SHUTTER_HALF)
+	game.hero = game.FILE_PITS[0].x+8
+	for i in 26:
+		game.advance_room(dt,0,false)
+	assert(game.hero == game.START_HERO and game.dropping == 0)
+	# A running jump cannot pass either closed shutter.
+	for i in 2:
+		game.clearance[0] = i == 1
+		game.admitted = i == 1
+		game.hero = game.TURN_GATES[i]-30
+		game.speed = 230
+		game.altitude = 560/game.ACTOR_SCALE
+		game.lift = 200
+		for tick in 12:
+			game.advance_room(dt,1,false)
+		assert(game.hero == game.TURN_GATES[i]-18 and not game.clearance[i])
+	game.admitted = false
+	game.lift = 0
+	game.city_saved = true
+	game.reader_on = true
+	game.file_bridge = 1
+	game.friend_x = game.READERS[0]
+	game.hero = game.SCANNERS[2]
+	game.city_time = 2.18-2*.63
+	game.altitude = 210/game.ACTOR_SCALE
+	game.advance_room(dt,0,false)
+	assert(game.hero == game.CITY_SAVE and not game.reader_on and game.file_bridge == 0)
+	assert(game.friend_x == game.hero-game.FOLLOW_GAP and game.toppled[1])
+	game.admitted = true
+	game.reader_on = true
+	game.file_bridge = 1
+	game.hero = 6900
+	game.altitude = 0
+	for tick in 26:
+		game.advance_room(dt,0,false)
+	assert(game.hero == game.CITY_SAVE and game.admitted and game.city_rope < 0)
+	# A late release still carries the player across without holding right.
+	for i in game.SKY_ROPES.size():
+		var r = game.SKY_ROPES[i]
+		game.clearance[1] = i == 1
+		game.city_rope = i
+		game.rope_clock = PI+.65
+		game.advance_room(dt,0,false)
+		jump(game)
+		for tick in 60:
+			game.advance_room(dt,0,false)
+		assert(game.city_rope < 0 and game.upper_step >= 0 and game.hero > r.x+2*r.z)
+	game.reset_city(false)
+	game.reset_city(true)
+	for i in 400:
+		game.advance_room(dt,1,true)
+	var route_step = 0
+	var turns = game.OFFICE_STAIRS + game.ROOF_STAIRS
+	var shots = [1400,2370,2650,4200,4760,6890,7320,8160,9080,10540,10950,11800]
+	var charge_shot = false
+	var pile_shot = false
+	for frame in 4800:
+		var x = game.hero
+		var axis = 1
+		var edge = INF
+		if game.upper_step >= 0:
+			edge = game.FILE_TABS[game.upper_step].y
+			if edge == game.ROOF_STAIRS[0].y and game.clearance[1]:
+				edge = 7840
+		elif game.altitude == 0:
+			for pit in game.FILE_PITS:
+				if pit.x >= x:
+					edge = pit.x
+					break
+		var grip = false
+		for r in game.SKY_ROPES:
+			if absf(x-r.x) < 40:
+				grip = true
+		if game.city_rope >= 0:
+			assert(game.friend_x <= game.SKY_ROPES[game.city_rope].x)
+			if game.rope_clock >= .95 and not game.release_pending:
+				jump(game)
+		elif not grip and edge-x < (80 if 7150 < x and x < 7460 and game.clearance[1] else 45) and game.windup == 0:
+			for i in game.SCANNERS.size():
+				var distance = game.SCANNERS[i]-x
+				if distance > 120 and distance < 260:
+					var period = 2.6-i*.21
+					var arrival = fposmod(game.scan_phase(i)+distance/230.0,period)
+					if arrival < .9 or arrival > period-.25:
+						axis = 0
+			if axis == 1:
+				jump(game)
+		for i in game.SCANNERS.size():
+			var dx = game.SCANNERS[i]-x
+			var period = 2.6-i*.21
+			if dx > 45 and dx < 64 and game.altitude == 0:
+				var t = game.scan_phase(i)
+				if t < .72 or t > period-.6:
+					axis = 0
+		var returning = false
+		var roof = route_step >= game.OFFICE_STAIRS.size()
+		if route_step < turns.size() and ((not roof and x >= 3760 and game.toppled[1]) or (roof and x >= 7510) or (route_step != 0 and route_step != 7)):
+			returning = true
+			var target = turns[route_step]
+			var dx = (target.x+target.y)*.5-x
+			axis = signf(dx) if absf(dx) > 15 else 0
+			if game.upper_step == game.BASE_TABS.size()+route_step:
+				if absf(dx) < 20:
+					route_step += 1
+					if route_step in [4,10]:
+						game.queue_redraw()
+						await process_frame
+						await process_frame
+						snapshot("turn-"+str(route_step))
+			elif absf(dx) < 164 and game.windup == 0 and game.lift == 0:
+				jump(game)
+		for shutter in game.LOW_SHUTTERS:
+			if shutter-x > 70 and shutter-x < 85 and game.slide_left == 0:
+				game.begin_city_slide()
+		var tap = frame%8 == 0 and (x < 800 or (x > 3600 and x < 3810) or x > 10400)
+		game.advance_room(dt,axis,grip or tap)
+		if game.pressure > .6 and not charge_shot:
+			charge_shot = true
+			game.queue_redraw()
+			await process_frame
+			await process_frame
+			snapshot("pile-charge")
+		if game.fall_time > .35 and not pile_shot:
+			assert(game.hero == game.DESKS[0]-76 and not game.toppled[0])
+			pile_shot = true
+			game.queue_redraw()
+			await process_frame
+			await process_frame
+			snapshot("pile-fall")
+		if x > game.DESKS[2]:
+			assert(game.altitude == 0 and game.hero > x)
+			if game.hero < game.CLOCK_APPROACH:
+				assert(game.rush_start < 0 and game.speed == game.ROOM_SPEED[game.phase])
+			else:
+				assert(game.rush_start >= 0)
+				if game.hero > game.CLOCK_X and game.door_time < 0:
+					assert(game.speed == game.RUSH_SPEED)
+		if game.hero > 4400 and not game.admitted:
+			assert(game.friend_x == game.READERS[0] and game.file_bridge == 1)
+		if not shots.is_empty() and game.hero > shots[0]:
+			game.queue_redraw()
+			await process_frame
+			await process_frame
+			snapshot("city-"+str(shots.pop_front()))
+		assert((returning or game.hero >= x-4) and game.dropping == 0,"city obstacle "+str(x)+" at "+str(frame))
+		if game.door_time >= 0:
+			break
+	assert(route_step == 10 and game.clearance == [true,true], str([route_step,game.hero,game.upper_step]))
+	assert(game.offer_taken and game.admitted and game.shared_push and game.city_saved and not game.toppled.has(false), str([game.friend_x,game.toppled,game.admitted,game.shared_push]))

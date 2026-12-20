@@ -782,6 +782,9 @@ func draw_hero(turn := 0.0):
 	var origin = Vector2(hero-camera,surface_y(hero)-altitude*ACTOR_SCALE+2300*dropping*dropping)
 	draw_runner(p,origin,pose_altitude,turn)
 
+func city_handhold(_companion:bool) -> bool:
+	return false
+
 func draw_runner(p,origin,pose_altitude,turn,companion:=false,crouch:=0.0,depth:=0.0):
 	var rig = friend_rig if companion else motion
 	var facing = friend_face if companion else face
@@ -879,6 +882,11 @@ func draw_runner(p,origin,pose_altitude,turn,companion:=false,crouch:=0.0,depth:
 				lower_angle -= .62*recovery
 			elbow = shoulder+Vector2.from_angle(lerp_angle(upper.angle(),upper_angle,slide))*lerpf(upper.length(),29,slide)
 			wrist = elbow+Vector2.from_angle(lerp_angle(lower.angle(),lower_angle,slide))*lerpf(lower.length(),27,slide)
+		if city_handhold(companion):
+			var hand = braced_arm(shoulder,Vector2(14 if front else -12,-98/ACTOR_SCALE),35,33)
+			elbow = hand[0]
+			wrist = hand[1]
+			pocket = 0
 		if holding:
 			if lantern_lower > 0:
 				var grip = braced_arm(shoulder,Vector2(37,-44),35.0,33.0)
