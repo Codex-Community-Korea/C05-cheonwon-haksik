@@ -187,6 +187,7 @@ var friend_assist := 0.0
 var friend_rig = preload("res://motion.gd").new()
 var effort := 0.0
 var friend_height := 0.0
+var friend_on_platform := false
 var hop_elapsed := 0.0
 var hop_duration := 0.0
 var hop_start := Vector2.ZERO
@@ -390,6 +391,7 @@ func reset_checkpoint():
 	pulling_box = false
 	motion = Motion.new()
 	friend_height = 0
+	friend_on_platform = false
 	friend_landing = 0
 	friend_face = 1
 	bridge = 0
@@ -983,14 +985,15 @@ func advance_friend_hop(dt:float) -> float:
 		return 0.
 	return maxf(0,surface_y(friend_x)-pos.y+4*hop_peak*t*(1-t))
 
-func advance_friend_pose(dt:float,distance:float,height:=0.0,assisting:=false):
+func advance_friend_pose(dt:float,distance:float,height:=0.0,assisting:=false,on_platform:=false):
 	friend_landing = maxf(0,friend_landing-dt)
-	if friend_height > 0 and height <= 0:
-		friend_landing = .32
+	if friend_height > 0 and not friend_on_platform and (height <= 0 or on_platform):
+		friend_landing = .12 if on_platform else .32
+	friend_on_platform = on_platform
 	friend_lift = (height-friend_height)/(dt*ACTOR_SCALE)
 	friend_height = height
 	var stride = -distance if assisting and pulling_box else distance
-	friend_rig.advance(dt,stride,distance/dt,assisting,height>0)
+	friend_rig.advance(dt,stride,distance/dt,assisting,height>0 and not on_platform)
 
 func draw_friend(depth := 0.0, crouch := 0.0):
 	if friend_assist > .01:
@@ -1002,9 +1005,10 @@ func draw_friend(depth := 0.0, crouch := 0.0):
 	var height = friend_height
 	var origin = Vector2(friend_x-camera,surface_y(friend_x)-height-depth*24)
 	var opacity = 1.-smoothstep(.0,1.,depth)
-	halo(origin.x,surface_y(friend_x),144*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58*opacity))
-	var pose = friend_rig.pose(clock,0,0,friend_landing,height/ACTOR_SCALE,friend_lift)
-	draw_runner(pose,origin,height/ACTOR_SCALE,0,true,crouch,depth)
+	var pose_altitude = 0.0 if friend_on_platform else height/ACTOR_SCALE
+	halo(origin.x,origin.y if friend_on_platform else surface_y(friend_x),144*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58*opacity))
+	var pose = friend_rig.pose(clock,0,0,friend_landing,pose_altitude,friend_lift)
+	draw_runner(pose,origin,pose_altitude,0,true,crouch,depth)
 
 func draw_assisting_friend():
 	var p = friend_rig.pose(clock,friend_assist,0,0,0,0)

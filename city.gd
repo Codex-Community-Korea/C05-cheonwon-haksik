@@ -25,6 +25,11 @@ var pass_found := false
 var clearance := [false,false]
 
 const FILE_TABS = BASE_TABS + OFFICE_STAIRS + ROOF_STAIRS
+# The three steps across the first pit and each necktie launch platform.
+const LOOSE_TABS = [0,1,2,11,14]
+const PAPER_LAYERS = 5
+const LAYER_TIME = .24
+var paper_wear := {}
 const READERS = [4150.0,5660.0]
 const DESKS = [750.0,3810.0,10600.0]
 const PILE_HEIGHT = [208,260,312]
@@ -40,6 +45,8 @@ var pressure := 0.0
 var fall_time := 0.0
 var city_saved := false
 var city_time := 0.0
+const PAPER_LIFETIME = .72
+var paper_landings: Array[Vector3] = []
 var city_trail: Array[Vector2] = []
 var reader_on := false
 var admitted := false
@@ -152,6 +159,31 @@ func city_handhold(companion:bool) -> bool:
 			return true
 	return false
 
+func draw_city_tie(pivot:Vector2,grip:Vector2):
+	var length = pivot.distance_to(grip)
+	draw_line(Vector2(pivot.x,0),pivot,FILE_INK,5)
+	halo(grip.x,grip.y,102,102,Color(1,.84,.56,.55))
+	draw_set_transform(pivot,(grip-pivot).angle()-PI*.5)
+	var tip = Vector2(0,length+14)
+	var left = Vector2(-26,length-8)
+	var right = Vector2(26,length-8)
+	var silk = Color("352039")
+	var trim = Color("b5979f")
+	draw_colored_polygon(PackedVector2Array([Vector2(-9,13),Vector2(9,13),right,tip,left]),silk)
+	draw_colored_polygon(PackedVector2Array([Vector2(0,14),Vector2(9,13),right,tip]),Color("24192e"))
+	for y in range(43,int(length)-24,39):
+		var w = lerpf(9,26,(y-13)/(length-21))
+		for offset in [0,7]:
+			draw_line(Vector2(-w,y+offset+8),Vector2(w-1,y+offset-8),trim,4 if offset == 0 else 1.5,true)
+	draw_polyline(PackedVector2Array([Vector2(-9,13),left,tip,right,Vector2(9,13)]),trim,2,true)
+	draw_polyline(PackedVector2Array([left,tip,right]),CITY_LIGHT,3,true)
+	var knot = PackedVector2Array([Vector2(-20,-11),Vector2(20,-11),Vector2(10,18),Vector2(-10,18)])
+	draw_colored_polygon(knot,FILE_INK)
+	draw_colored_polygon(PackedVector2Array([knot[0],knot[1],Vector2(0,12)]),Color("513451"))
+	knot.append(knot[0])
+	draw_polyline(knot,trim,2,true)
+	draw_set_transform(Vector2.ZERO)
+
 func draw_sky_course():
 	if camera < 4120:
 		return
@@ -164,17 +196,11 @@ func draw_sky_course():
 		var r = SKY_ROPES[i]
 		var pivot = cable_pivot(r)-Vector2(camera,0)
 		var grip = cable_feet(r,rope_clock if city_rope == i else 0)-Vector2(camera,98)
-		if city_handhold(true) and friend_x > r.x and friend_x < r.x+2*r.z:
-			var echo = Vector2(friend_x-camera,GROUND-friend_height-98)
-			draw_line(pivot,echo,Color(CITY_LIGHT,.65),4,true)
-		draw_line(Vector2(pivot.x,0),pivot,FILE_INK,5)
-		draw_circle(pivot,15,FILE_INK)
-		draw_circle(pivot,9,CITY_LIGHT,false,2)
-		draw_line(pivot,grip,FILE_INK,7,true)
-		draw_line(pivot,grip,CITY_LIGHT,2,true)
-		halo(grip.x,grip.y,88,88,Color(1,.84,.56,.55))
-		draw_line(grip-Vector2(18,0),grip+Vector2(18,0),FILE_INK,10)
-		draw_line(grip-Vector2(16,2),grip+Vector2(16,-2),CITY_LIGHT,2)
+		if pivot.x < -300 or pivot.x > 2220:
+			continue
+		if city_rope != i and city_handhold(true) and r.x < friend_x and friend_x < r.x+2*r.z:
+			grip = Vector2(friend_x-camera,GROUND-friend_height-98)
+		draw_city_tie(pivot,grip)
 	var goal = Vector2(OFFER.x-camera,GROUND-OFFER.y-78)
 	if absf(goal.x-960) < 1200:
 		halo(goal.x,goal.y,650,540,Color(1,.8,.47,.33+offer_glow*.4))
@@ -287,10 +313,50 @@ func draw_deadline_clock():
 	draw_circle(dial,4,light)
 	caption(digits,x+37,y+46,69,light)
 
+func rush_strength() -> float:
+	if rush_start < 0 or hero < CLOCK_APPROACH or slide_left > 0:
+		return 0.0
+	return smoothstep(250,RUSH_SPEED,absf(speed))
+
+func draw_rush_wind():
+	var strength = rush_strength()
+	if strength <= 0:
+		return
+	var direction = signf(speed)
+	var feet = Vector2(hero-camera,GROUND-altitude*ACTOR_SCALE)
+	var frost = Color("dbeaff")
+	# Drive the streaks by distance travelled, including when the camera stops.
+	for i in 46:
+		var depth = (i%5)*.25
+		var x = fposmod(i*937.6-hero*(2.8+depth*3.2),2640)-360
+		var y = fposmod(i*413.3,1080)
+		var edge = smoothstep(190,800,absf(x-960))*.6+.4
+		var streak = Vector2(direction*(92+depth*256)*strength,(800-y)*.024)
+		var tip = Vector2(x,y)
+		var middle = tip+streak*.25
+		var width = Vector2(0,1+depth*2.5)
+		var tint = Color(frost,strength*edge*(.18+.37*depth))
+		var clear = Color(frost,0)
+		draw_polygon(PackedVector2Array([tip,middle-width,tip+streak,middle+width]),
+			PackedColorArray([clear,tint,clear,tint]))
+	# Short, warm trails follow the runner against the cooler passing air.
+	for i in 9:
+		var age = fposmod(city_time*2.2+i*.618,1.)
+		var point = feet-Vector2(direction*(14+age*235*strength),16+i*9+sin(age*5+i)*7)
+		var alpha = strength*sin(PI*age)
+		draw_line(point,point+Vector2(direction*(22+i*4),0),Color(CITY_LIGHT,alpha*.66),1.8,true)
+		halo(point.x,point.y,88,12,Color(CITY_LIGHT,alpha*.36))
+	if altitude == 0:
+		for i in 12:
+			var t = fposmod(city_time*2.7+i*.382,1.)
+			var spark = feet-Vector2(direction*(12+t*(120+i*12)),4+sin(t*PI)*(10+i*3))
+			var glow_amount = strength*(1-t)
+			halo(spark.x,spark.y,34,19,Color(CITY_LIGHT,glow_amount*.6))
+			draw_circle(spark,1+i%3,Color(CITY_LIGHT,glow_amount))
+
 func draw_home_stretch():
 	if camera+1920 < DESKS[2]:
 		return
-	draw_deadline_clock()
 	var start = DESKS[2]-camera
 	var shine = smoothstep(DESKS[2],DESKS[2]+1150,hero)
 	draw_rect(Rect2(start,GROUND,2420,238),Color("1c192d"))
@@ -303,6 +369,8 @@ func draw_home_stretch():
 		draw_circle(Vector2(x,GROUND-14-twinkle*40),2,Color(CITY_LIGHT,.6*shine))
 
 func reset_city(retry:bool):
+	paper_landings.clear()
+	paper_wear.clear()
 	rush_start = -1
 	release_pending = false
 	cable_landing = 0
@@ -333,6 +401,8 @@ func reset_city(retry:bool):
 	speed = 0
 	effort = 0
 	friend_height = 0
+	friend_on_platform = false
+	friend_landing = 0
 	friend_assist = 0
 	if retry:
 		hero = CITY_SAVE if city_saved else START_HERO
@@ -342,11 +412,30 @@ func reset_city(retry:bool):
 		friend_face = 1
 		blink = 0
 
+func layers_left(i:int) -> int:
+	return PAPER_LAYERS-floori(paper_wear.get(i,0.0)/LAYER_TIME)
+
+func wear_paper_step(dt:float):
+	var i = upper_step
+	if i not in LOOSE_TABS or windup > 0:
+		return
+	var before = layers_left(i)
+	paper_wear[i] = minf(PAPER_LAYERS*LAYER_TIME,paper_wear.get(i,0.0)+dt)
+	var after = layers_left(i)
+	if after < before:
+		var tab = FILE_TABS[i]
+		var x = tab.x+12 if after%2 == 0 else tab.y-12
+		paper_landings.append(Vector3(x,GROUND-tab.z+after*5,city_time))
+	if after == 0:
+		upper_step = -1
+
 func scan_phase(i:int) -> float:
 	return fposmod(city_time+i*.63,2.6-i*.21)
 
 func city_step(dt:float,previous:float,pressed:bool) -> bool:
 	city_time += dt
+	while not paper_landings.is_empty() and city_time-paper_landings[0].z >= PAPER_LIFETIME:
+		paper_landings.pop_front()
 	if rush_start < 0 and toppled[2] and hero >= CLOCK_APPROACH:
 		rush_start = city_time
 	blink += dt
@@ -384,12 +473,16 @@ func city_step(dt:float,previous:float,pressed:bool) -> bool:
 		var tab = FILE_TABS[upper_step]
 		if hero < tab.x or hero > tab.y:
 			upper_step = -1
+		else:
+			wear_paper_step(dt)
 	if upper_step < 0 and lift <= 0:
 		for i in FILE_TABS.size():
 			if not tab_available(i):
 				continue
 			var tab = FILE_TABS[i]
 			if hero >= tab.x and hero <= tab.y and previous >= tab.z-.01 and altitude*ACTOR_SCALE <= tab.z:
+				if lift < 0:
+					paper_landings.append(Vector3(hero,GROUND-tab.z,city_time))
 				upper_step = i
 				altitude = tab.z/ACTOR_SCALE
 				lift = 0
@@ -409,6 +502,17 @@ func city_step(dt:float,previous:float,pressed:bool) -> bool:
 			return true
 	return false
 
+func advance_city_friend(dt:float,distance:float,height:float):
+	# The friend replays the route later and may be on a different step.
+	var supported = false
+	if height > 0:
+		for i in FILE_TABS.size():
+			var tab = FILE_TABS[i]
+			if friend_x >= tab.x and friend_x <= tab.y and absf(height-tab.z) < .05 and tab_available(i):
+				supported = true
+				break
+	advance_friend_pose(dt,distance,height,false,supported)
+
 func follow_city(dt:float):
 	var old = friend_x
 	var point = Vector2(hero,altitude*ACTOR_SCALE)
@@ -416,7 +520,7 @@ func follow_city(dt:float):
 		# Wait on the ledge. Replay only the last outward swing after release.
 		var r = SKY_ROPES[city_rope]
 		friend_x = move_toward(friend_x,r.x-28,dt*290)
-		advance_friend_pose(dt,absf(friend_x-old),move_toward(friend_height,r.y,dt*370))
+		advance_city_friend(dt,absf(friend_x-old),move_toward(friend_height,r.y,dt*370))
 		if rope_clock < .06 or fposmod(rope_clock,TAU) < dt*2.5:
 			city_trail.clear()
 			city_trail.append(Vector2(r.x,r.y))
@@ -450,7 +554,7 @@ func follow_city(dt:float):
 				break
 	if shared_push and (pressure > 0 or file_burst > 0) and hero >= DESKS[2]-90 and h == 0:
 		friend_x = move_toward(friend_x,hero-32,dt*280)
-	advance_friend_pose(dt,absf(friend_x-old),h)
+	advance_city_friend(dt,absf(friend_x-old),h)
 
 func draw_cv(x:float,y:float,angle:float,size:float,opacity:float,paper:=Color("d1c7e3")):
 	draw_set_transform(Vector2(x,y),angle,Vector2.ONE*size)
@@ -463,6 +567,37 @@ func draw_cv(x:float,y:float,angle:float,size:float,opacity:float,paper:=Color("
 	for i in 5:
 		draw_rect(Rect2(-18,i*5,26+i%3*5,1.5),ink)
 	draw_set_transform(Vector2.ZERO)
+
+func draw_paper_step(i:int,x:float,y:float,w:float):
+	var layers = layers_left(i)
+	draw_rect(Rect2(x+3,y+4,w,layers*5+1),Color(.08,.06,.17,.52))
+	for j in range(layers-1,-1,-1):
+		var inset = [0,-3,2,-1,3][j]
+		var sheet = Rect2(x+inset,y+j*5,w,7)
+		draw_rect(sheet,Color("a6a4bd"))
+		draw_rect(Rect2(sheet.position,Vector2(w,5)),Color.WHITE if j == 0 else Color("e6e5f3"))
+	# Loose sheets have a curled gold corner instead of a metal clip.
+	if i in LOOSE_TABS:
+		var curl = 10+sin(city_time*5+i)*3
+		var tip = Vector2(x+w-5,y-curl)
+		draw_colored_polygon(PackedVector2Array([Vector2(x+w-25,y),tip,Vector2(x+w,y+4)]),CITY_LIGHT)
+		if layers == 1:
+			halo(x+w*.5,y,w*1.4,35,Color(1,.49,.27,.48+.25*sin(city_time*17)))
+		return
+	draw_colored_polygon(PackedVector2Array([Vector2(x+w-15,y),Vector2(x+w,y),Vector2(x+w-5,y+9)]),Color("c2c0d3"))
+	draw_rect(Rect2(x+11,y,8,16),Color("747387"),false,2)
+	draw_line(Vector2(x+15,y+3),Vector2(x+15,y+11),FILE_EDGE,1.5)
+
+func draw_landing_papers():
+	for hit in paper_landings:
+		var t = (city_time-hit.z)/PAPER_LIFETIME
+		for j in 5:
+			var side = -1 if j%2 == 0 else 1
+			var phase_offset = hit.x*.07+j*2.4
+			var x = hit.x-camera+side*(8+t*(58+j*14))+sin(phase_offset+t*9)*9*t
+			var y = hit.y-4-(180+52*sin(phase_offset))*t+245*t*t
+			var angle = side*(.35+t*4)+sin(phase_offset+t*8)*.6
+			draw_cv(x,y,angle,.22+.04*(j%3),1-smoothstep(.46,1,t),Color.WHITE)
 
 func draw_city():
 	draw_office_skyline()
@@ -477,6 +612,8 @@ func draw_city():
 		halo((pit.x+pit.y)*.5-camera,1000,870,360,Color(.53,.42,.83,.32))
 	draw_office_floor(left,1920)
 	draw_home_stretch()
+	draw_rush_wind()
+	draw_deadline_clock()
 	draw_low_shutters()
 	draw_sky_course()
 	for i in FILE_TABS.size():
@@ -484,17 +621,11 @@ func draw_city():
 			continue
 		var tab = FILE_TABS[i]
 		var x = tab.x-camera
-		if x < -160 or x > 1920:
+		if tab.y < camera or x > 1920:
 			continue
-		var w = tab.y-tab.x
 		var reveal = smoothstep(0,.5,file_bridge-(i-3)*.09) if 3 <= i and i < 9 else 1.0
-		var y = GROUND-tab.z+(1-reveal)*590
-		draw_rect(Rect2(x,y,w,32),FILE_INK)
-		draw_rect(Rect2(x+w-38,y-7,31,8),FILE_INK)
-		for j in 4:
-			draw_rect(Rect2(x+j%2*4,y+j*6,w-j%3*4,2),FILE_EDGE if j else Color("c1b6d4"))
-		draw_circle(Vector2(x+15,y+14),5,FILE_INK)
-		draw_circle(Vector2(x+15,y+14),4,FILE_EDGE,false,1.5)
+		draw_paper_step(i,x,GROUND-tab.z+(1-reveal)*590,tab.y-tab.x)
+	draw_landing_papers()
 	draw_turns()
 	for i in SCANNERS.size():
 		var x = SCANNERS[i]-camera
@@ -557,7 +688,7 @@ func draw_office_floor(a:float,b:float):
 
 func tab_available(i:int) -> bool:
 	if i < BASE_TABS.size():
-		return true
+		return layers_left(i) > 0
 	var n = i-BASE_TABS.size()
 	if n < OFFICE_STAIRS.size():
 		return toppled[1] and (n < 4 or pass_found)
