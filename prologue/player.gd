@@ -1,12 +1,50 @@
 extends Control
 
-const GAME = "res://spring.tscn"
+const CUTS = [
+	preload("res://prologue/KakaoTalk_20261220_120939726.png"),
+	preload("res://prologue/KakaoTalk_20261220_120950196.png"),
+	preload("res://prologue/KakaoTalk_20261220_121000703.png"),
+	preload("res://prologue/KakaoTalk_20261220_121008274.png"),
+	preload("res://prologue/KakaoTalk_20261220_121016552.png"),
+	preload("res://prologue/KakaoTalk_20261220_121702178.png"),
+]
+const DURATIONS = [3.5, 3.2, 3.5, 3.5, 3.5, 3.3]
 
-@onready var video: VideoStreamPlayer = $Video
+const FADE_TIME = 0.58
+const GAME = preload("res://spring.tscn")
+
+var index := 0
+var elapsed := 0.0
+var requested := 0
 
 func _ready():
-	video.finished.connect(start_game)
-	video.play()
+	$Current.texture = CUTS[0]
 
-func start_game():
-	get_tree().change_scene_to_file(GAME)
+func _process(delta):
+	elapsed += delta
+	var blend = smoothstep(0.0, FADE_TIME, elapsed)
+	if index == CUTS.size():
+		$Current.modulate.a = 1.0 - blend
+		if elapsed >= FADE_TIME:
+			get_tree().change_scene_to_packed(GAME)
+		return
+
+	$Previous.modulate.a = 1.0 - blend
+	if index > 0 and elapsed < FADE_TIME:
+		return
+	if requested > index or elapsed >= DURATIONS[index]:
+		next_cut()
+
+func _unhandled_key_input(event):
+	if event.keycode == KEY_SPACE and event.pressed and not event.echo:
+		get_viewport().set_input_as_handled()
+		requested = mini(CUTS.size(), maxi(index, requested) + 1)
+
+func next_cut():
+	index += 1
+	elapsed = 0.0
+	if index == CUTS.size():
+		return
+	$Previous.texture = $Current.texture
+	$Previous.modulate.a = 1.0
+	$Current.texture = CUTS[index]

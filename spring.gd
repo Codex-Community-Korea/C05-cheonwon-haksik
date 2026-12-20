@@ -1250,26 +1250,23 @@ func _draw():
 			draw_circle(Vector2(x,y),1+k,Color(1,.99,.87,.59+.32*sin(clock+i)))
 	halo(960,1110,2700,470,Color(.02,.06,.09,.8))
 	var msg = ""
-	if hero > 1250 and not filled:
-		msg = "E  +  →    길게 눌러 병 밀기"
 	if filled and fall == 1:
-		if not reflected:
-			msg = "센서에 빛 유지하기" if sensor_charge > 0 else "E + ← / →   상자 옮기기     E 단독   회전 시작·멈춤"
-		else:
+		if reflected:
 			msg = "→    열린 문을 지나 가로등으로"
+		elif sensor_charge > 0:
+			msg = "빛을 유지해 센서 채우기"
 	if saved:
 		if hero < 3510:
 			msg = "→    공중 데크로 올라가기"
 		elif hero < HURDLES[0]+42:
 			msg = "Space / ↑    달리면서 나뭇가지 넘기"
 		elif bridge < 1:
-			msg = "E   길게 눌러 다리 내리기" if hero >= BRIDGE-210 else "→    다리 앞 손잡이로"
+			if hero < BRIDGE-210:
+				msg = "→    다리 앞 손잡이로"
 		elif hero < PITS[0].y:
 			msg = "Space   구덩이 앞에서 점프"
 		elif not unlocked:
-			msg = "점프 중 빛이 원 안에 들어오면  E"
-			if miss > 0:
-				msg = "원에 빛이 닿는 순간 공중에서  E"
+			msg = ""
 		elif hero < PITS[1].y:
 			msg = "→ + Space   구덩이를 넘고 바로 나뭇가지!"
 		else:
@@ -1286,7 +1283,7 @@ func _draw():
 	if swinging:
 		msg = "Space   반대편 발판 위에서 놓기" if hero >= SWING_GAP.y else "← / →   스윙하며 반대편 발판까지"
 	elif hero >= SWING_GRAB_START and hero <= SWING_GAP.x:
-		msg = "E를 누르고 다가가 로프 잡기"
+		msg = ""
 	if swing_passed and hero >= SWING_GAP.y:
 		if hero < HURDLES[2]+42:
 			msg = "Space   쓰러진 나뭇가지 넘기"
@@ -1296,7 +1293,7 @@ func _draw():
 			if box_dropped:
 				msg = "→    아래 통로가 열리는 중"
 			elif upper_step == UPPER_STEPS.size()-1:
-				msg = "E + →   상자를 끝까지 밀기"
+				msg = ""
 			else:
 				msg = "Space   공중 발판을 차례로 올라가기"
 		elif hero < HURDLES[3]+42:
