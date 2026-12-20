@@ -4,16 +4,9 @@ func _initialize():
 	call_deferred("check")
 
 func check():
-	for version in [1,2]:
-		await check_version(version)
-	print("COOKIE PASS")
-	quit()
-
-func check_version(version):
 	change_scene_to_file("res://epilouge/ending.tscn")
 	await scene_changed
 	var end = current_scene
-	end.cookie_version = version
 	end.set_process(false)
 	var music = end.audio.voices.ending
 	assert(music.playing and not end.audio.voices.has("suspense"))
@@ -28,10 +21,8 @@ func check_version(version):
 	assert(end.audio.voices.suspense.playing and end.audio.voices.alarm.playing)
 	var shot = end.cookie
 	shot.set_process(false)
-	if version == 2:
-		assert(shot.transform == Transform2D.IDENTITY)
-		assert(not shot.is_physics_processing() and not shot.is_processing_unhandled_key_input())
-	for moment in [.7,2.95,3.7,4.6,7.,7.5,10.4]:
+	assert(not shot.is_physics_processing() and not shot.is_processing_unhandled_key_input())
+	for moment in [.7,2.95,3.7,4.6,7.,7.5,10.4,11.2,11.7,12.3,12.8,13.2]:
 		shot._process(moment-shot.time)
 		var key = InputEventKey.new()
 		key.keycode = KEY_SPACE
@@ -39,13 +30,28 @@ func check_version(version):
 		root.push_input(key)
 		await process_frame
 		await process_frame
-		if version == 2:
-			assert(shot.transform == Transform2D.IDENTITY)
+		assert(shot.transform == Transform2D.IDENTITY)
 		assert(current_scene == end and end.index == 14)
 		if moment == 7.5:
 			assert(end.audio.voices.message.playing)
 		if DisplayServer.get_name() != "headless":
-			root.get_texture().get_image().save_png("user://cookie%d-%s.png"%[version,moment])
-	assert(shot.time == shot.HOLD_AT)
-	end.queue_free()
+			root.get_texture().get_image().save_png("user://cookie-%s.png"%moment)
+	shot._process(shot.LEAVE_AT-shot.time+.01)
+	await scene_changed
+	var game = current_scene
+	game.set_physics_process(false)
+	assert(game.phase == game.Phase.EXIT and game.fade_from_cookie)
+	for i in 60:
+		game.advance_intro(1./60.,0.,false)
+	assert(game.door_opening(true) > .8 and game.audio.voices.door.playing)
+	for i in 105:
+		game.advance_intro(1./60.,0.,false)
+	assert(game.phase == game.Phase.ROAD and not game.met and game.carrying_lantern)
+	var x = game.hero
+	for i in 20:
+		game.advance_intro(1./60.,1.,false)
+	assert(game.hero > x)
+	game.queue_free()
 	await create_timer(.45).timeout
+	print("COOKIE PASS")
+	quit()

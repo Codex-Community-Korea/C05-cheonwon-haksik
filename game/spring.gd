@@ -308,10 +308,17 @@ void fragment(){
 	glow.gradient.offsets = PackedFloat32Array([0,.22,.55,1])
 	glow.gradient.colors = PackedColorArray([Color.WHITE,Color(1,1,1,.58),Color(1,1,1,.2),Color.TRANSPARENT])
 
-func chime(hz:float):
-	if hz == 130:
-		audio.cue("fall")
-		return
+# Synthesize the short cues off the gameplay thread before the first puzzle.
+var chime_worker := Thread.new()
+var chimes := {}
+
+static func prepare_chimes() -> Dictionary:
+	var sounds := {}
+	for hz in [165,523,587,784,880,147,196,294,392,659]:
+		sounds[hz] = make_chime(hz)
+	return sounds
+
+static func make_chime(hz:float) -> AudioStreamWAV:
 	var sound = AudioStreamWAV.new()
 	sound.format = AudioStreamWAV.FORMAT_16_BITS
 	sound.mix_rate = 22050
@@ -322,9 +329,23 @@ func chime(hz:float):
 		var a = TAU*t*hz
 		bytes.encode_s16(i*2,int(4300*minf(t*100,1)*exp(-6*t)*(sin(a)+.42*sin(a*1.5)+.16*sin(a*3))))
 	sound.data = bytes
+	return sound
+
+func _exit_tree():
+	if chime_worker.is_started():
+		chime_worker.wait_to_finish()
+
+func chime(hz:int):
+	if hz == 130:
+		audio.cue("fall")
+		return
+	if chime_worker.is_started() and not chime_worker.is_alive():
+		chimes = chime_worker.wait_to_finish()
+	if not chimes.has(hz):
+		chimes[hz] = make_chime(hz)
 	var player = AudioStreamPlayer.new()
 	add_child(player)
-	player.stream = sound
+	player.stream = chimes[hz]
 	player.finished.connect(player.queue_free)
 	player.play()
 
@@ -751,22 +772,22 @@ func halo(x,y,w,h,color):
 	draw_texture_rect(glow,Rect2(x-w*.5,y-h*.5,w,h),false,color)
 
 func line(a,b,width,col=INK):
-	draw_line(a,b,col,width,true)
-	draw_circle(a,width*.5,col)
-	draw_circle(b,width*.5,col)
+	pose_canvas.draw_line(a,b,col,width,true)
+	pose_canvas.draw_circle(a,width*.5,col)
+	pose_canvas.draw_circle(b,width*.5,col)
 
 # The torso always uses the same local dimensions. Only sleeve length
 # follows the distance between projected shoulder, elbow and wrist.
 func garment(root:Transform2D, anchor:Vector2, angle:float, dst:Rect2, src:Rect2, tint:=Color.WHITE, companion:=false):
-	draw_set_transform_matrix(root*Transform2D(angle,anchor))
-	draw_texture_rect_region(black_jacket if companion else pastel_jacket,dst,src,tint)
+	pose_canvas.draw_set_transform_matrix(root*Transform2D(angle,anchor))
+	pose_canvas.draw_texture_rect_region(black_jacket if companion else pastel_jacket,dst,src,tint)
 
 func sleeve(root,shoulder,elbow,wrist,front,pocket,companion:=false,opacity:=1.0):
 	var tint = Color("edece4") if front else Color("b9b7b1")
 	tint.a = opacity
 	var upper = elbow-shoulder
 	var lower = wrist-elbow
-	draw_set_transform_matrix(root)
+	pose_canvas.draw_set_transform_matrix(root)
 	if pocket < .8:
 		var hand = wrist+lower.normalized()*8*(1-pocket)
 		line(wrist,hand,10,Color(0,0,0,opacity) if companion else Color("171619"))
@@ -820,7 +841,7 @@ func draw_runner(p,origin,pose_altitude,turn,companion:=false,crouch:=0.0,hand_p
 	var roll = atan(bank)*surf
 	var board_sway = clampf(bank-bank_speed*.22,-.25,.25)
 	var root = Transform2D(roll+sin(clock*18)*.14*(balance_time/BALANCE_LIMIT),scale_xy,0,origin)
-	draw_set_transform_matrix(root)
+	pose_canvas.draw_set_transform_matrix(root)
 	var slide = crouch if companion else slide_weight()
 	var remaining = .4 if companion else slide_left
 	if slide > 0:
@@ -932,15 +953,15 @@ func draw_runner(p,origin,pose_altitude,turn,companion:=false,crouch:=0.0,hand_p
 			sleeve(root,shoulder,elbow,wrist,front,pocket*(1.-reaction.y)*(1.-hand_push.y if push_arm else 1.),companion,shade_body.a)
 		if not front:
 			if companion:
-				draw_set_transform_matrix(root)
+				pose_canvas.draw_set_transform_matrix(root)
 				line(neck+Vector2(0,13),neck+Vector2(0,-9),16,shade_body)
 			garment(root,hip,tilt+.06*slide*sin(remaining*11),Rect2(-21,-63,42,69),BODY_RECT,Color(1,1,1,shade_body.a),companion)
-	draw_set_transform(Vector2.ZERO)
+	pose_canvas.draw_set_transform(Vector2.ZERO)
 	if companion:
 		var nod = tilt*.45+.13*pivot+sin(rig.phase*TAU*2)*.024*rig.weight
-		draw_set_transform_matrix(root*Transform2D(nod,neck+Vector2(0,2)))
+		pose_canvas.draw_set_transform_matrix(root*Transform2D(nod,neck+Vector2(0,2)))
 		draw_friend_head(Vector2.ZERO)
-		draw_set_transform(Vector2.ZERO)
+		pose_canvas.draw_set_transform(Vector2.ZERO)
 		return
 	actor.region_rect = Rect2(HEAD_REGION)
 	actor.offset = Vector2(-99,-210)
@@ -952,7 +973,7 @@ func draw_runner(p,origin,pose_altitude,turn,companion:=false,crouch:=0.0,hand_p
 		for i in 12:
 			var age = fposmod((SLIDE_DURATION-slide_left)*2.8+i*.37,1.)
 			var offset = Vector2(-face*(9+age*(32+i*3)), -3-sin(age*PI)*(4+i))
-			draw_circle(origin+offset,1+i%3,Color(.88,.86,.8,slide*(1-age)*.42))
+			pose_canvas.draw_circle(origin+offset,1+i%3,Color(.88,.86,.8,slide*(1-age)*.42))
 	actor.rotation = -.21*reaction.y+.21*reaction.z-.12*look*turn+roll+face*(slide*.09*sin(slide_left*10)+tilt*.45+sin(motion.phase*TAU*2)*.024*motion.weight)
 
 const FRIEND = preload("res://assets/characters/friend.png")
@@ -1026,31 +1047,73 @@ func advance_friend_pose(dt:float,distance:float,height:=0.0,assisting:=false):
 	var stride = -distance if assisting and pulling_box else distance
 	friend_rig.advance(dt,stride,distance/dt,assisting,height>0)
 
+# Composite the whole pose once so overlapping sleeves and joints fade evenly.
+var pose_canvas: Node2D = self
+var friend_view: SubViewport
+var friend_canvas: Node2D
+var friend_crouch := 0.
+var friend_push := Vector2.ZERO
+var friend_turn := 0.
+
+func friend_opacity() -> float:
+	return 1.
+
+func setup_friend_view():
+	friend_view = SubViewport.new()
+	friend_view.size = Vector2i(192,192)
+	friend_view.transparent_bg = true
+	friend_view.disable_3d = true
+	friend_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	add_child(friend_view)
+	friend_canvas = Node2D.new()
+	friend_view.add_child(friend_canvas)
+	friend_canvas.draw.connect(paint_friend)
+
 func draw_friend(crouch := 0.0, hand_push := Vector2.ZERO, turn := 0.0):
-	if friend_assist > .01:
-		draw_assisting_friend()
-		return
 	if not met:
 		draw_phone_pose()
 		return
-	var height = friend_height
-	var origin = Vector2(friend_x-camera,surface_y(friend_x)-height)
-	halo(origin.x,surface_y(friend_x),144*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58))
-	var pose = friend_rig.pose(clock,0,0,friend_landing,height/ACTOR_SCALE,friend_lift)
-	draw_runner(pose,origin,height/ACTOR_SCALE,turn,true,crouch,hand_push)
+	if not friend_view:
+		setup_friend_view()
+	var opacity = friend_opacity()
+	var ground = Vector2(friend_x-camera,surface_y(friend_x))
+	var origin = ground-Vector2(0,friend_height)
+	if friend_assist <= .01:
+		halo(ground.x,ground.y,144*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58*opacity))
+	else:
+		origin = ground
+	friend_crouch = crouch
+	friend_push = hand_push
+	friend_turn = turn
+	var corner = (origin-Vector2(96,144)).floor()
+	friend_canvas.position = -corner
+	friend_canvas.queue_redraw()
+	friend_view.render_target_update_mode = SubViewport.UPDATE_ONCE
+	draw_texture(friend_view.get_texture(),corner,Color(1,1,1,opacity))
+
+func paint_friend():
+	pose_canvas = friend_canvas
+	if friend_assist > .01:
+		draw_assisting_friend()
+	else:
+		var height = friend_height/ACTOR_SCALE
+		var origin = Vector2(friend_x-camera,surface_y(friend_x)-friend_height)
+		var pose = friend_rig.pose(clock,0,0,friend_landing,height,friend_lift)
+		draw_runner(pose,origin,height,friend_turn,true,friend_crouch,friend_push)
+	pose_canvas = self
 
 func draw_assisting_friend():
 	var p = friend_rig.pose(clock,friend_assist,0,0,0,0)
 	var hip = p[0]
 	var neck = hip+Vector2(-8 if pulling_box else 20,-55)
 	var root = Transform2D(0.,Vector2.ONE*ACTOR_SCALE,0.,Vector2(friend_x-camera,surface_y(friend_x)))
-	draw_set_transform_matrix(root)
+	pose_canvas.draw_set_transform_matrix(root)
 	for leg in [1,4]:
 		line(hip,p[leg],17,Color.BLACK)
 		line(p[leg],p[leg+1],13,Color.BLACK)
 		line(p[leg+1],p[leg+2],9,Color.BLACK)
 	garment(root,hip,(neck-hip).angle()+PI/2,Rect2(-21,-63,42,69),BODY_RECT,Color.WHITE,true)
-	draw_set_transform_matrix(root)
+	pose_canvas.draw_set_transform_matrix(root)
 	line(neck+Vector2(0,7),neck+Vector2(0,-8),13,Color.BLACK)
 	draw_friend_head(neck)
 	var prop_edge = box-70*PROP_SCALE if fall == 1 else bottle-GAP_RADIUS
@@ -1059,11 +1122,11 @@ func draw_assisting_friend():
 		var shoulder = neck+Vector2(0,8+offset*.5)
 		var grip = braced_arm(shoulder,Vector2(hand_x,-92+offset),37.0,33.0) if pulling_box else braced_arm(shoulder,Vector2(hand_x,-92+offset))
 		sleeve(root,shoulder,grip[0],grip[1],offset>0,0,true)
-	draw_set_transform(Vector2.ZERO)
+	pose_canvas.draw_set_transform(Vector2.ZERO)
 
 func draw_friend_head(neck:Vector2,opacity:=1.0):
 	var head = Rect2(neck+Vector2(-99,-210)*.19,Vector2(HEAD_REGION.size)*.19)
-	draw_texture_rect(profile_texture,head,false,Color(0,0,0,opacity))
+	pose_canvas.draw_texture_rect(profile_texture,head,false,Color(0,0,0,opacity))
 
 func draw_phone_pose(lean := 0.0):
 	var base = Vector2(friend_x-camera,GROUND)
@@ -1553,8 +1616,6 @@ func _draw():
 		draw_rect(Rect2(865,989,190*remaining,5),Color("dfb477"))
 	if hero >= END and not friend_crossed:
 		msg = "친구가 건너오는 중"
-	if dropping > 0:
-		msg = "다시 한 번!"
 	if absf(hero-resting_at)<200 and warmth<1:
 		msg = "잠시 숨을 고르자"
 	elif done:

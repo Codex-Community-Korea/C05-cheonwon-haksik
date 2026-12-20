@@ -12,7 +12,6 @@ const DURATIONS = [3.5, 3.2, 3.5, 3.5, 3.5, 3.3]
 
 const FADE_TIME = 0.58
 const GAME = "res://game/spring.tscn"
-@export_range(1,2) var cookie_version := 2
 @export var ending: Array[Texture2D] = []
 @onready var cuts = INTRO if ending.is_empty() else ending
 
@@ -30,14 +29,11 @@ const SHOT_AUDIO = ["alarm","alarm","sigh","message","clothes",""]
 
 func _ready():
 	add_child(audio)
-	if not ending.is_empty():
-		for version in [1,2]:
-			if ("--preview-cookie="+str(version)) in OS.get_cmdline_user_args():
-				cookie_version = version
-				index = cuts.size()-1
-				$SpaceHint.hide()
-				start_cookie()
-				return
+	if not ending.is_empty() and "--preview-cookie" in OS.get_cmdline_user_args():
+		index = cuts.size()-1
+		$SpaceHint.hide()
+		start_cookie()
+		return
 	if ending.is_empty():
 		audio.cue("game_start")
 		title = preload("res://prologue/title.gd").new()
@@ -146,9 +142,12 @@ func start_cookie():
 	$Black.color = Color.BLACK
 	$Current.hide()
 	$Previous.hide()
-	if cookie_version == 1:
-		cookie = preload("res://epilouge/cookie.gd").new()
-	else:
-		cookie = preload("res://epilouge/home_cookie.gd").new()
+	cookie = preload("res://epilouge/home_cookie.gd").new()
+	cookie.departed.connect(restart_at_home)
 	add_child(cookie)
 	move_child(cookie,$FilmGrain.get_index())
+
+func restart_at_home():
+	var tree = get_tree()
+	tree.scene_changed.connect(func(): tree.current_scene.fade_from_cookie = true, CONNECT_ONE_SHOT)
+	tree.change_scene_to_file(GAME)

@@ -9,7 +9,7 @@ const CUES = {
 	"clothes": [preload("res://assets/audio/clothes.mp3"), -3., .1, 3.],
 	"message": [preload("res://assets/audio/message.mp3"), -6., 0., 1.3],
 	"sigh": [preload("res://assets/audio/sigh.mp3"), -10., 0., 0.],
-	"male_gasp": [preload("res://assets/audio/male_gasp.wav"), -6., 0., 0.],
+	"male_gasp": [preload("res://assets/audio/male_gasp.wav"), -18., 0., 0.],
 	"surprise": [preload("res://assets/audio/surprise.mp3"), 11., .34, 0.],
 	"ending": [preload("res://assets/audio/ending.mp3"), -14., .36, 0.],
 	"theme": [preload("res://assets/audio/theme.mp3"), -3., .36, 0.],

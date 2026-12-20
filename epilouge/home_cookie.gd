@@ -1,7 +1,10 @@
 extends "res://game/opening.gd"
 
+signal departed
+
 const TEXT_AT = 7.35
-const HOLD_AT = 10.3
+
+const LEAVE_AT = 13.6
 var time := 0.0
 var bubble := StyleBoxFlat.new()
 
@@ -24,13 +27,14 @@ func _ready():
 
 func _process(delta):
 	var previous = time
-	time = minf(time+delta,HOLD_AT)
+	time = minf(time+delta,LEAVE_AT)
 	clock = time
 	if previous < TEXT_AT and time >= TEXT_AT:
 		get_parent().audio.cue("message")
 	queue_redraw()
-	if time >= HOLD_AT:
+	if time >= LEAVE_AT:
 		set_process(false)
+		departed.emit()
 
 func _draw():
 	draw_rect(Rect2(-1000,-400,3200,1800),Color("070913"))
@@ -48,8 +52,9 @@ func _draw():
 		draw_rect(Rect2(-142,695,324,149),Color(.09,.10,.15,1.-reveal))
 	draw_set_transform(Vector2.ZERO)
 	draw_rect(SCREEN,Color(0,0,0,1.-smoothstep(.08,1.1,time)))
-	if time >= TEXT_AT:
+	if time >= TEXT_AT and time < 10.65:
 		draw_message()
+	draw_rect(SCREEN,Color(0,0,0,smoothstep(12.72,LEAVE_AT,time)))
 
 func draw_bedroom():
 	var ink = Color("10121e")
@@ -88,13 +93,23 @@ func draw_bedroom():
 	var sit = smoothstep(3.42,4.62,time)
 	var settle = smoothstep(4.54,5.16,time)
 	var reach = smoothstep(5.28,6.12,time)
-	var read = smoothstep(6.19,7.24,time)
+	var lower = smoothstep(10.17,10.92,time)
+	var read = smoothstep(6.19,7.24,time)*(1.-lower)
+	var swing = smoothstep(10.55,11.32,time)
+	var rise = smoothstep(11.24,12.02,time)
+	var walk = smoothstep(11.94,13.53,time)
+	var stride = walk*TAU*2.5
+	var step_weight = smoothstep(0.,.12,walk)
+	var travel = 140.*walk
 	var bend = reach-read
 	var hip = Vector2(72-6*prop-3*sit,792+5*prop-2*sin(PI*sit))
 	var tilt = -1.52+.55*prop+1.16*sit-.18*settle+.28*bend+.10*read+.019*breath
+	hip += Vector2(10*swing+20*rise+travel,4*swing-14*rise-2*absf(sin(stride)))
+	tilt += .34*sin(PI*rise)-.24*lower+.08*walk
 	var body = Transform2D(tilt,Vector2.ONE*ACTOR_SCALE,0,hip)
 	var neck = body*Vector2(0,-57)
 	var hand = Vector2(44,800).lerp(Vector2(56,797),settle)
+	hand = hand.lerp(hip+Vector2(8-10*sin(stride),3),rise)
 	var back = body*Vector2(3,-46)
 	var support = door_arm(back/ACTOR_SCALE,hand/ACTOR_SCALE,Vector2.ZERO,Vector2.RIGHT,1.)
 	var unit = Transform2D.IDENTITY.scaled(Vector2.ONE*ACTOR_SCALE)
@@ -105,16 +120,29 @@ func draw_bedroom():
 	draw_texture_rect(profile_texture,Rect2(Vector2(-99,-210)*.19,Vector2(HEAD_REGION.size)*.19),false)
 	draw_set_transform(Vector2.ZERO)
 	var fold = 782.+10*prop+breath*.7
-	var hem = 48.+17*prop+4*sit
-	var cover = PackedVector2Array([Vector2(hem,fold),Vector2(78,fold+1),Vector2(98,789),Vector2(122,797),Vector2(150,798),Vector2(153,821),Vector2(hem+5,819)])
+	var hem = 48.+17*prop+4*sit+41*swing
+	var cover = PackedVector2Array([Vector2(hem,fold),Vector2(78+39*swing,fold+1),Vector2(98+24*swing,789),Vector2(122,797),Vector2(150,798),Vector2(153,821),Vector2(hem+5,819)])
 	draw_colored_polygon(cover,Color("46547b"))
 	for i in 5:
 		var x = lerpf(hem,146,i/5.)
 		draw_line(Vector2(x+1,lerpf(fold,798,i/5.)+2),Vector2(x+6,818),Color(.6,.71,.96,.22),1.3,true)
-	var phone = Vector2(98,788).lerp(Vector2(96,761),read)
+	# Bring both feet down over the edge before shifting weight off the bed.
+	if swing > 0:
+		for side in [-1,1]:
+			var beat = stride + (PI if side < 0 else 0.)
+			var foot = Vector2(91+side*5+travel+13*cos(beat)*step_weight,839-8*maxf(0.,sin(beat))*step_weight)
+			var ankle = Vector2(123,807).lerp(foot,swing)
+			var knee = hip.lerp(ankle,.5)+Vector2(19*(1.-rise)+4+5*maxf(0.,sin(beat)),0)
+			var cloth = Color("171824") if side < 0 else Color("282938")
+			cloth.a = smoothstep(0.,.32,swing)
+			line(hip,knee,11,cloth)
+			line(knee,ankle,9,cloth)
+			line(ankle,ankle+Vector2(9,2),6,cloth)
+	var phone = Vector2(98,788).lerp(Vector2(96,761),read).lerp(hip+Vector2(10,-4),lower)
 	var shoulder = body*Vector2(-4,-46)
 	var palm = Vector2(77,781).lerp(Vector2(84,790),prop).lerp(phone+Vector2(-3,2),reach)
 	palm.y -= 6*sin(PI*reach)
+	palm = palm.lerp(hip+Vector2(1+12*sin(stride),4),rise)
 	var arm = door_arm(shoulder/ACTOR_SCALE,palm/ACTOR_SCALE,Vector2.ZERO,Vector2.RIGHT,1.)
 	# Rest the forearm along the blanket until the elbow has room to unfold.
 	var free = smoothstep(3.18,4.18,time)
@@ -122,7 +150,9 @@ func draw_bedroom():
 	var cuff = palm-(palm-elbow).normalized()*4
 	sleeve(unit,shoulder/ACTOR_SCALE,(elbow/ACTOR_SCALE).lerp(arm[0],free),(cuff/ACTOR_SCALE).lerp(arm[1],free),true,0.)
 	draw_set_transform(Vector2.ZERO)
-	var lit = smoothstep(6.42,6.98,time)
+	if lower >= 1.:
+		return
+	var lit = smoothstep(6.42,6.98,time)*(1.-lower)
 	halo(phone.x,phone.y,54,55,Color(.61,.83,1,.55*lit))
 	draw_set_transform(phone,lerpf(PI/2,.29,read))
 	draw_rect(Rect2(-2,-8,4,16),ink)
@@ -130,11 +160,13 @@ func draw_bedroom():
 	draw_set_transform(Vector2.ZERO)
 
 func draw_message():
-	var t = smoothstep(TEXT_AT,TEXT_AT+.33,time)
+	var t = smoothstep(TEXT_AT,TEXT_AT+.33,time)*(1.-smoothstep(10.17,10.65,time))
+	bubble.bg_color.a = t
+	bubble.shadow_color.a = .39*t
 	var pos = Vector2(145,646+13*(1.-t))
 	var text = "내일 천원학식 먹을 거야?"
 	var width = font.get_string_size(text,HORIZONTAL_ALIGNMENT_LEFT,-1,27).x+44
 	draw_style_box(bubble,Rect2(pos,Vector2(width,93)))
 	draw_colored_polygon(PackedVector2Array([pos+Vector2(4,67),pos+Vector2(-10,87),pos+Vector2(24,85)]),bubble.bg_color)
-	draw_string(font,pos+Vector2(21,33),"친구",HORIZONTAL_ALIGNMENT_LEFT,-1,21,Color("485773"))
-	draw_string(font,pos+Vector2(20,72),text,HORIZONTAL_ALIGNMENT_LEFT,-1,27,Color("192437"))
+	draw_string(font,pos+Vector2(21,33),"친구",HORIZONTAL_ALIGNMENT_LEFT,-1,21,Color(Color("485773"),t))
+	draw_string(font,pos+Vector2(20,72),text,HORIZONTAL_ALIGNMENT_LEFT,-1,27,Color(Color("192437"),t))

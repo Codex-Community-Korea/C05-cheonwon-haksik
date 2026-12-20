@@ -25,10 +25,10 @@ const FINAL_LAMP = DOOR_STOP - 155.0
 const KNOCKS = [2.13,2.39,2.62,3.06,3.28,3.48,3.67]
 const GASP_AT = 1.03
 const STEP_BACK = 34.
-const TURN_START = 5.45
-const TURN_END = 6.43
-const LAMP_ON = 6.72
-const BLOOM_START = LAMP_ON+.5
+const LAMP_ON = 5.10
+const TURN_START = LAMP_ON + .40
+const TURN_END = TURN_START + 1.10
+const BLOOM_START = TURN_END + .62
 const BLOOM_END = BLOOM_START+6.5
 const ENDING_CUT = BLOOM_END + .55
 var ending_time := -1.0
@@ -36,6 +36,7 @@ var door_time := -1.0
 var door_friend_start := 0.0
 var door_depth := 0.0
 var passage_time := 0.0
+var fade_from_cookie := false
 var phase := Phase.EXIT
 var elapsed := 0.0
 var fade := 0.0
@@ -81,6 +82,7 @@ func _ready():
 	setup_opening()
 
 func setup_opening():
+	chime_worker.start(prepare_chimes,Thread.PRIORITY_LOW)
 	audio.cue("theme",0.,1.2)
 	audio.cue("wind",0.,1.5)
 	hero = 240
@@ -171,9 +173,10 @@ func next_stage():
 			return Phase.SPRING
 
 func skip_stage():
-	if phase == Phase.CITY and fade == 0:
+	var to_lamp = phase == Phase.CITY
+	if to_lamp and (door_time >= 0 or ending_time >= 0):
 		return
-	if fade == 0:
+	if not to_lamp and fade == 0:
 		phase = next_stage()
 	reset_library()
 	if phase != Phase.ROAD:
@@ -198,6 +201,20 @@ func skip_stage():
 	warmth = 1
 	resting_at = START_LAMP
 	hero = START_HERO
+	if to_lamp:
+		# Keep cleared gates from clamping the player back to an earlier puzzle.
+		toppled.fill(true)
+		clearance.fill(true)
+		admitted = true
+		reader_on = true
+		file_bridge = 1
+		pass_found = true
+		offer_taken = true
+		city_saved = true
+		hero = FINAL_LAMP
+		camera = room_width()-1920
+		face = 1
+		friend_face = 1
 	friend_x = hero - FOLLOW_GAP
 	held = Input.is_key_pressed(KEY_E)
 	queue_redraw()
@@ -286,6 +303,12 @@ func _physics_process(dt):
 		super(dt)
 		return
 	advance_intro(dt,Input.get_axis("ui_left","ui_right"),Input.is_key_pressed(KEY_E))
+
+func friend_opacity() -> float:
+	if phase <= Phase.SPRING:
+		return 1.
+	var transitions = phase - Phase.SPRING
+	return 1. - .2 * (transitions - smoothstep(0.,1.,fade))
 
 func advance_reveal(dt):
 	fade = maxf(0,fade-dt/SPRING_REVEAL_TIME)
@@ -564,8 +587,7 @@ func advance_ending(dt):
 		return
 	advance_jump(dt)
 	var old = hero
-	var flinch = smoothstep(GASP_AT,GASP_AT+.24,ending_time)*(1.-smoothstep(1.54,1.94,ending_time))
-	hero = DOOR_CONTACT-15.*flinch-STEP_BACK*smoothstep(4.06,4.74,ending_time)
+	hero = DOOR_CONTACT-15.*door_recoil()-STEP_BACK*smoothstep(4.06,4.74,ending_time)
 	motion.advance(dt,hero-old,(hero-old)/dt,false,altitude>0)
 	if ending_time >= (TURN_START+TURN_END)*.5:
 		face = -1
@@ -602,11 +624,13 @@ func blocked_hand() -> Vector2:
 	var raised = raised_fist()
 	return Vector2(ROOM_EXIT-camera-5-22*raised*(1.-knock_force()),maxf(push,raised))
 
-func door_reaction() -> Vector3:
+func door_recoil() -> float:
 	var t = ending_time-GASP_AT
-	var recoil = smoothstep(0.,.14,t)*(1.-smoothstep(.34,.76,t))
+	return .28*smoothstep(0.,.22,t)*(1.-smoothstep(.31,.77,t))
+
+func door_reaction() -> Vector3:
 	var glance = smoothstep(4.26,4.72,ending_time)*(1.-smoothstep(5.,5.44,ending_time))
-	return Vector3(raised_fist(),recoil,glance+knock_force()*1.45)
+	return Vector3(raised_fist(),door_recoil(),glance+knock_force()*.65)
 
 func draw_entry(home:bool):
 	var x = (HOME_EXIT if home else ROOM_EXIT)-camera
@@ -738,7 +762,10 @@ func _draw():
 	var lit = phase==Phase.LIGHT
 	shade.set_shader_parameter("bulb",Vector2(POST-camera,MIRROR_Y)/SCREEN.size)
 	shade.set_shader_parameter("lamp_power",smoothstep(0,2.7,elapsed) if lit else 0.0)
-	shade.set_shader_parameter("dim",smoothstep(2.85,TRANSITION_TIME,elapsed)*.2 if lit else 0.0)
+	var dim = smoothstep(2.85,TRANSITION_TIME,elapsed)*.2 if lit else 0.0
+	if fade_from_cookie and phase == Phase.EXIT:
+		dim = 1.-smoothstep(0.,.55,elapsed)
+	shade.set_shader_parameter("dim",dim)
 	road(light,lit)
 
 func draw_street(light):

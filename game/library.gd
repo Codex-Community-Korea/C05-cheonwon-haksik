@@ -308,19 +308,23 @@ func draw_library():
 		var gap:Vector2 = CHASMS[i]
 		var left = gap.x-camera
 		var right = gap.y-camera
+		if right < -280 or left > 2220:
+			continue
 		draw_rect(Rect2(left,GROUND,right-left,240),Color("0c1423"))
 		for edge in [left,right]:
 			halo(edge,GROUND,185,85,Color(.6,.82,1,.35))
 			draw_line(Vector2(edge,GROUND),Vector2(edge,1080),Color("536475"),3)
 		for j in 11:
 			var x = left+65+j*119
+			if x < -32 or x > 1952:
+				continue
 			var y = 957+65*sin(clock*.55+j*2.4)
 			draw_set_transform(Vector2(x,y),sin(j+clock*.5)*.55)
 			draw_rect(Rect2(-24,-15,48,30),Color(.45,.63,.79,.18))
 			for row in 4:
 				draw_rect(Rect2(-18,-9+row*5,32,2),Color("132134"))
 		draw_set_transform(Vector2.ZERO)
-		if i >= delivered and right > -280 and left < 2220:
+		if i >= delivered:
 			if i == 0:
 				draw_routes()
 			else:
@@ -354,14 +358,29 @@ func draw_seals(center:Vector2,mask:int,goal:bool):
 			draw_circle(pos,5,ink)
 	draw_set_transform(Vector2.ZERO)
 
+# A shared radial texture avoids tessellating 144 separate circles every frame.
+var route_dot: GradientTexture2D
+
 func draw_routes():
+	if not route_dot:
+		route_dot = GradientTexture2D.new()
+		route_dot.width = 16
+		route_dot.height = 16
+		route_dot.fill = GradientTexture2D.FILL_RADIAL
+		route_dot.fill_from = Vector2(.5,.5)
+		route_dot.fill_to = Vector2(1.,.5)
+		route_dot.gradient = Gradient.new()
+		route_dot.gradient.offsets = PackedFloat32Array([.78,1.])
+		route_dot.gradient.colors = PackedColorArray([Color.WHITE,Color(1,1,1,0)])
+	var drift = fposmod(clock*4,1.)
+
 	var points = PackedVector2Array()
 	for n in ROUTES.size():
 		points.append(sheet_position(n)-Vector2(camera+45,0))
 	var here = flight == 0
 	for n in ROUTES.size():
 		for other in ROUTES[n]:
-			if other <= n:
+			if other <= n or maxf(points[n].x,points[other].x) < -170 or minf(points[n].x,points[other].x) > 2040:
 				continue
 			var chosen = here and (page == n or page == other) and (other != 5 or lights == GOAL)
 			var endpoint = other if page == n else n
@@ -373,15 +392,20 @@ func draw_routes():
 				halo(ring.x,ring.y,110,110,Color(tint,.48))
 				draw_arc(ring,RING_RADIUS,0,TAU,48,Color(tint,.65),2,true)
 				draw_arc(ring,RING_RADIUS-6,clock,clock+PI*.7,24,tint,3,true)
+			var radius = 3.6 if chosen else 2.2
+			var extent = Vector2.ONE*radius
+			var color = Color("ffe19b") if chosen else Color(.79,.9,1,.72)
 			var dots = 24
 			for j in dots:
-				var t = (j+fposmod(clock*4,1.))/dots
+				var t = (j+drift)/dots
 				if chosen and page == other:
 					t = 1.-t
 				var pos = route_curve(points[n],points[other],t)
-				draw_circle(pos,3.4 if chosen else 2.,Color("ffe19b") if chosen else Color(.79,.9,1,.72))
+				draw_texture_rect(route_dot,Rect2(pos-extent,extent*2),false,color)
 	for n in ROUTES.size():
 		var pos = points[n]
+		if pos.x < -150 or pos.x > 2070:
+			continue
 		if (here and page == n) or (n == 0 and not here):
 			halo(pos.x,pos.y,265,84,Color(1,.74,.31,.58+.18*sin(clock*4)))
 			draw_line(pos+Vector2(-53,20),pos+Vector2(53,20),Color("ffdc8c"),3,true)
@@ -415,20 +439,27 @@ func draw_sheet(center:Vector2,angle:float,riding:bool,scale_factor:=1.0):
 	var ink = Color("202433")
 	var rim = Color("bfd6e5")
 	var curl = (9 if riding else 6)*sin(clock*4.2+angle*5.+center.y*.015)
-	for i in 22:
+	# Sample the same wave once per vertex and submit the paper as one ribbon.
+	var top = PackedVector2Array()
+	var bottom = PackedVector2Array()
+	var marks = PackedVector2Array()
+	var offset = Vector2(-8,21)
+	for i in 23:
 		var x = -110+i*10
 		var y = -pow(absf(x/110.),4)*(12+curl)+sin(x*.037+clock*3)*1.6
-		var end_y = -pow(absf((x+10)/110.),4)*(12+curl)+sin((x+10)*.037+clock*3)*1.6
 		var a = Vector2(x,y)
-		var b = Vector2(x+10,end_y)
-		var offset = Vector2(-8,21)
-		draw_colored_polygon(PackedVector2Array([a,b,b+offset,a+offset]),rim)
-		draw_line(a,b,Color("edf4ef"),2,true)
-		draw_line(a+offset,b+offset,ink,2,true)
+		top.append(a)
+		bottom.append(a+offset)
 		if i > 0 and i < 21:
 			for row in 4:
 				var start = a+offset*(.24+.17*row)
-				draw_line(start,start+Vector2(5+(row+i*3)%5,0),ink,1.4)
+				marks.append(start)
+				marks.append(start+Vector2(5+(row+i*3)%5,0))
+	bottom.reverse()
+	draw_colored_polygon(top+bottom,rim)
+	draw_polyline(top,Color("edf4ef"),2,true)
+	draw_polyline(bottom,ink,2,true)
+	draw_multiline(marks,ink,1.4)
 	draw_set_transform(Vector2.ZERO)
 
 func draw_loose_pages():
@@ -447,9 +478,12 @@ func draw_loose_pages():
 			Vector2(21,19),Vector2(12,27),Vector2(-16,27-curl)])
 		draw_colored_polygon(paper,Color(.73,.83,.92,.23+depth*.35))
 		draw_colored_polygon(PackedVector2Array([paper[2],paper[3],Vector2(12,19)]),Color(.87,.91,1,.52))
+		var rows = PackedVector2Array()
 		for row in 7:
 			var start = Vector2(-13+row*.45,-17+row*5)
-			draw_line(start,start+Vector2(17+(row*7)%10,curl*.35),Color(.09,.16,.25,.45),1.3)
+			rows.append(start)
+			rows.append(start+Vector2(17+(row*7)%10,curl*.35))
+		draw_multiline(rows,Color(.09,.16,.25,.45),1.3)
 	draw_set_transform(Vector2.ZERO)
 
 func draw_study_desk(x:float,seed_value:int):

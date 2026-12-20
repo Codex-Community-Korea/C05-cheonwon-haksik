@@ -48,6 +48,7 @@ func check():
 	await process_frame
 	await process_frame
 	snapshot("phone")
+	assert(game.friend_opacity() == 1.)
 	game.advance_intro(.016,0,false)
 	game.advance_intro(.016,0,true)
 	for i in 40:
@@ -65,14 +66,17 @@ func check():
 		if game.phase == game.Phase.LIGHT:
 			game.advance_intro(.016,0,false)
 	assert(game.phase == game.Phase.SPRING and game.met)
+	assert(is_equal_approx(game.friend_opacity(),1.))
 	assert(game.surface_y(1240) < game.FLOOR and game.surface_y(3610) < game.FLOOR)
 	for i in 54:
 		game._physics_process(1.0/60)
 	await process_frame
 	await process_frame
 	snapshot("reveal")
+	assert(game.friend_opacity() == 1.)
 	for i in 200:
 		game._physics_process(1.0/60)
+	assert(is_equal_approx(game.friend_opacity(),1.))
 	assert(not game.overlay.visible)
 	assert(is_equal_approx(game.hero,game.START_HERO))
 	# Restore the normal starting position for the existing spring play tests.
@@ -363,10 +367,12 @@ func check():
 	var screen_x = game.hero-game.camera
 	game._physics_process(1.0/60)
 	assert(game.phase == game.Phase.LIBRARY)
+	assert(game.friend_opacity() > .99)
 	assert(is_equal_approx(game.hero,screen_x))
 	assert(game.hero == game.START_HERO and game.friend_x == game.START_HERO-game.FOLLOW_GAP)
 	for i in 260:
 		game._physics_process(1.0/60)
+	assert(is_equal_approx(game.friend_opacity(),.8))
 	assert(not game.overlay.visible)
 	for i in 90:
 		game.advance_room(1.0/60,1,false)
@@ -474,6 +480,7 @@ func check():
 	for i in 265:
 		game._physics_process(1.0/60)
 	assert(game.phase == game.Phase.LAB and not game.overlay.visible)
+	assert(is_equal_approx(game.friend_opacity(),.6))
 	assert(game.hero == game.START_HERO and game.friend_x == game.hero-game.FOLLOW_GAP)
 	game.advance_room(1.0/60,1,false)
 	assert(game.hero > game.START_HERO)
@@ -797,6 +804,7 @@ func check():
 	for i in 265:
 		game._physics_process(1.0/60)
 	assert(game.phase == game.Phase.CITY and game.hero == game.START_HERO)
+	assert(is_equal_approx(game.friend_opacity(),.4))
 	var saved_friend_x = game.friend_x
 	game.friend_x = game.SKY_ROPES[0].x+1
 	assert(game.city_handhold(true))
@@ -872,7 +880,9 @@ func check():
 			assert(game.audio.voices.male_gasp.playing)
 		if last < game.GASP_AT+.22 and game.ending_time >= game.GASP_AT+.22:
 			assert(knuckles == 0 and game.hero < game.DOOR_CONTACT)
-			assert(game.door_reaction().y > .95)
+			assert(game.DOOR_CONTACT-game.hero < 5.)
+			assert(is_equal_approx(game.door_reaction().y,.28))
+			assert(game.audio.voices.male_gasp.volume_db <= -18.)
 			game.queue_redraw()
 			await process_frame
 			await process_frame
@@ -883,8 +893,14 @@ func check():
 			await process_frame
 			await process_frame
 			snapshot("friend-exit")
-		if i == 380:
-			assert(game.face == -1 and game.ending_time < game.LAMP_ON)
+		if last < game.LAMP_ON and game.ending_time >= game.LAMP_ON:
+			assert(game.resting_at == game.FINAL_LAMP and game.face == 1)
+			assert(game.TURN_START > game.ending_time)
+		if game.ending_time < game.TURN_START:
+			assert(game.face == 1)
+		if last < game.TURN_END and game.ending_time >= game.TURN_END:
+			assert(game.face == -1 and game.ending_time < game.BLOOM_START)
+			assert(game.shade.get_shader_parameter("whiteout") == 0.)
 	game.queue_redraw()
 	await process_frame
 	await process_frame
@@ -935,6 +951,21 @@ func check():
 	game.phase = game.Phase.LAB
 	game.skip_stage()
 	assert(game.phase == game.Phase.CITY and game.hero == game.START_HERO)
+	var skip = InputEventKey.new()
+	skip.keycode = KEY_P
+	skip.pressed = true
+	game.city_rope = 0
+	game._unhandled_key_input(skip)
+	assert(game.hero == game.FINAL_LAMP and game.friend_x == game.hero-game.FOLLOW_GAP)
+	assert(game.city_rope == -1 and game.camera == game.room_width()-1920)
+	for i in 30:
+		game.advance_room(1./60,0,false)
+	assert(game.hero == game.FINAL_LAMP and game.door_time < 0)
+	for i in 50:
+		game.advance_room(1./60,1,false)
+	assert(game.hero == game.DOOR_STOP and game.door_time >= 0)
+	game._unhandled_key_input(skip)
+	assert(game.hero == game.DOOR_STOP)
 	await create_timer(1.1).timeout
 	game.queue_free()
 	# Allow the audio mixer to release streams after scene teardown.
