@@ -421,8 +421,98 @@ func check():
 	game.phase = game.Phase.LIBRARY
 	game.skip_stage()
 	assert(game.phase == game.Phase.LAB and game.hero == game.START_HERO)
-	for i in 660:
+	for i in 145:
 		game.advance_room(1.0/60,1,false)
+	assert(game.lab_flash > 0 and game.hero < 360)
+	game.reset_lab(true)
+	for duct in game.DUCTS:
+		for direction in [-1,1]:
+			game.reset_lab(true)
+			game.hero = duct-direction*60
+			for i in 30:
+				game.advance_room(1.0/60,direction,false)
+			assert(game.hero == duct-direction*game.DUCT_HALF and game.speed == 0 and game.lab_flash == 0)
+			game.begin_lab_slide()
+			for i in 22:
+				game.advance_room(1.0/60,direction,false)
+			assert((game.hero-duct)*direction > game.DUCT_HALF and game.lab_flash == 0)
+	game.reset_lab(false)
+	game.reset_lab(true)
+	game.lab_time = 1.0
+	game.hero = game.PRESSES[0]-86
+	game.advance_room(1.0/60,1,false)
+	assert(game.hero == game.PRESSES[0]-86 and game.lab_flash == 0)
+	game.hero = game.PRESSES[0]
+	game.lab_time = .82
+	game.advance_room(1.0/60,0,false)
+	assert(game.lab_flash > 0)
+	game.reset_lab(false)
+	game.reset_lab(true)
+	game.hero = 6700
+	for frame in 150:
+		game.advance_room(1.0/60,0,false)
+		if game.lab_flash > 0:
+			break
+	assert(game.lab_flash > 0 and game.hero == game.LAB_SAVE and not game.card_flying)
+	game.reset_lab(false)
+	game.reset_lab(true)
+	game.hero = 8320
+	game.advance_room(1.0/60,1,false)
+	assert(game.lab_flash > 0 and game.hero == game.LAB_SAVE)
+	game.reset_lab(false)
+	game.reset_lab(true)
+	var fan_landed = false
+	var lever_tested = false
+	for frame in 3000:
+		var axis = 1
+		var action = false
+		for gap in game.SKY_BREAKS:
+			if game.hero >= gap.x-46 and game.hero < gap.x-32 and game.altitude == 0:
+				game.jump_buffer = .13
+		for x in game.ACID_PITS:
+			if game.hero >= x-94 and game.hero < x-80 and game.altitude == 0:
+				game.jump_buffer = .13
+		for x in game.DUCTS:
+			if game.hero >= x-95 and game.hero < x-76:
+				game.begin_lab_slide()
+		for x in game.LEVERS:
+			if game.hero > x-140 and game.hero < x+60:
+				action = true
+				if not lever_tested and game.lever_pull > .45:
+					var previous = game.lever_pull
+					game.advance_room(1.0/60,0,false)
+					assert(game.lever_pull < previous)
+					lever_tested = true
+		for i in game.PRESSES.size():
+			var d = game.PRESSES[i]-game.hero
+			var t = fposmod(game.lab_time+i*.83,2.55 if i<2 else 2.15)
+			if d > 84 and d < 115 and t > .01 and t < 1.54:
+				axis = 0
+		var old_x = game.hero
+		if old_x >= 8390 and old_x < 8394.34:
+			assert(game.altitude*game.ACTOR_SCALE > 400)
+			game.queue_redraw()
+			await process_frame
+			await process_frame
+			snapshot("lab-wind")
+		if old_x > 8540 and old_x < 8770 and game.altitude == 0:
+			fan_landed = true
+		if old_x >= 6600 and old_x < 6604.34:
+			game.queue_redraw()
+			await process_frame
+			await process_frame
+			snapshot("sky-lab")
+		if old_x >= 2310 and old_x < 2314.33:
+			await process_frame
+			await process_frame
+			snapshot("lab-press")
+		game.advance_room(1.0/60,axis,action)
+		assert(game.hero >= old_x,"lab hit at "+str(old_x))
+		if game.hero >= game.room_lamp()-75:
+			break
+	assert(game.lab_saved and lever_tested and fan_landed)
+	for i in 80:
+		game.advance_room(1.0/60,0,false)
 	assert(not game.done and game.hero-game.camera > 1450)
 	game.advance_room(1.0/60,0,true)
 	assert(game.done)
@@ -444,7 +534,7 @@ func check():
 	await process_frame
 	await process_frame
 	snapshot("dining-door")
-	for i in 170:
+	for i in 145:
 		game.advance_room(1.0/60,0,false)
 	assert(game.door_depth == 1 and game.hero == game.DOOR_STOP and game.altitude == 0)
 	game.advance_room(1.0/60,-1,false)

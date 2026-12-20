@@ -1,4 +1,4 @@
-extends "res://library.gd"
+extends "res://lab.gd"
 
 enum Phase { EXIT, ROAD, LIGHT, SPRING, LIBRARY, LAB, CITY }
 const POST = 2680.0
@@ -39,6 +39,8 @@ var overlay := ColorRect.new()
 var shade := ShaderMaterial.new()
 
 func room_width() -> float:
+	if phase == Phase.LAB:
+		return LAB_WIDTH
 	return LIBRARY_WIDTH if phase == Phase.LIBRARY else ROOM_LENGTH
 
 func room_lamp() -> float:
@@ -47,7 +49,9 @@ func room_lamp() -> float:
 func surface_y(wx:float) -> float:
 	if phase == Phase.LIBRARY:
 		return library_floor(wx)
-	if phase in [Phase.LAB, Phase.CITY]:
+	if phase == Phase.LAB:
+		return lab_floor(wx)
+	if phase == Phase.CITY:
 		return GROUND
 	if phase != Phase.SPRING:
 		for i in ROAD_GAPS.size():
@@ -112,8 +116,13 @@ func _unhandled_key_input(event):
 	if (phase == Phase.SPRING and fade == 0 and not done) or (event is InputEventKey and event.keycode == KEY_F11):
 		super(event)
 	elif flight < 0 and dropping == 0 and ending_time < 0 and (door_time < 0 or door_depth == 1) and phase in [Phase.ROAD, Phase.LIBRARY, Phase.LAB, Phase.CITY] and not done and fade == 0 and event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode == KEY_DOWN:
-			begin_slide()
+		if phase == Phase.LAB and event.keycode == KEY_R:
+			reset_lab(true)
+		elif event.keycode == KEY_DOWN:
+			if phase == Phase.LAB:
+				begin_lab_slide()
+			else:
+				begin_slide()
 		elif event.keycode in [KEY_UP,KEY_SPACE]:
 			jump_buffer = .13
 
@@ -140,6 +149,7 @@ func skip_stage():
 	if fade == 0:
 		phase = next_stage()
 	reset_library()
+	reset_lab(false)
 	ending_time = -1.0
 	shade.set_shader_parameter("whiteout",-1.0)
 	door_time = -1.0
@@ -268,6 +278,8 @@ func advance_room(dt,axis,action):
 	if phase == Phase.CITY:
 		limit = DOOR_CONTACT if door_depth == 1 else DOOR_STOP
 	hero = clampf(hero+speed*dt,90,limit)
+	if phase == Phase.LAB and lab_step(dt,before,action):
+		return
 	if phase == Phase.LIBRARY:
 		check_library_floor()
 	if phase != Phase.CITY and pressed and hero >= room_lamp()-120 and altitude == 0 and windup == 0:
@@ -455,9 +467,13 @@ func _draw():
 		else:
 			if phase == Phase.LIBRARY:
 				draw_library()
+			elif phase == Phase.LAB:
+				draw_lab()
 			lamp(room_lamp(),done)
 		lamp(START_LAMP,blink < .2 or blink > .4)
-		if door_depth < 1:
+		if phase == Phase.LAB:
+			draw_lab_friend()
+		elif door_depth < 1:
 			draw_friend(door_depth,false)
 		draw_hero()
 		return

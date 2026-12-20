@@ -871,7 +871,7 @@ func follow_friend(goal:float,dt:float):
 		friend_crossed = landing_progress >= 1
 		swing_angle = move_toward(swing_angle,-.82,dt*2.7)
 
-func draw_friend(depth := 0.0, spring_jumps := true):
+func draw_friend(depth := 0.0, spring_jumps := true, crouch := 0.0):
 	if friend_assist > .01:
 		draw_assisting_friend()
 		return
@@ -896,7 +896,7 @@ func draw_friend(depth := 0.0, spring_jumps := true):
 		hop = maxf(hop,95*(1-pow((friend_x-center)/150.0,2)))
 	if not spring_jumps:
 		hop = 0
-	draw_set_transform(Vector2(friend_x-camera,feet_y-maxf(hop,friend_air)),0,Vector2(direction,1)*scale_px)
+	draw_set_transform(Vector2(friend_x-camera,feet_y-maxf(hop,friend_air)),direction*crouch*.98,Vector2(direction,1)*scale_px)
 	var dst = Rect2(left-FRIEND_ANCHORS[frame],-feet,390,656)
 	draw_texture_rect_region(FRIEND,dst,src,Color(0,0,0,opacity))
 	draw_set_transform(Vector2.ZERO)
