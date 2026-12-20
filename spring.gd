@@ -105,6 +105,9 @@ var held := false
 var gate := 0.0
 var hero := 340.0
 var carrying_lantern := false
+var lantern_lower := 0.0
+var lantern_released := false
+var lantern_hand := Vector2.ZERO
 var friend_x := 870.0
 var bottle := 1640.0
 var camera := 0.0
@@ -135,6 +138,7 @@ var glow := GradientTexture2D.new()
 
 const HERO_IDLE = preload("res://assets/characters/hero-idle.png")
 const JACKET = preload("res://assets/characters/jacket.png")
+var pastel_jacket: ImageTexture
 const BODY_RECT = Rect2(256,8,400,690)
 const UPPER_RECT = Rect2(1024,76,236,590)
 const LOWER_RECT = Rect2(1650,160,198,515)
@@ -144,6 +148,20 @@ var actor := Sprite2D.new()
 var key_white := ShaderMaterial.new()
 
 func _ready():
+	var fabric = JACKET.get_image()
+	fabric.convert(Image.FORMAT_RGBA8)
+	for y in fabric.get_height():
+		for x in fabric.get_width():
+			var pixel = fabric.get_pixel(x,y)
+			if pixel.a < .01:
+				continue
+			var luminance = pixel.get_luminance()
+			var red_weight = smoothstep(.04,.40,pixel.r-maxf(pixel.g,pixel.b))
+			var softened = pixel.lerp(Color(luminance,luminance,luminance,pixel.a),.36*red_weight)
+			softened = softened.lerp(Color(.71,.65,.65,pixel.a),.19*red_weight)
+			softened = softened.lerp(Color(.77,.82,.76,pixel.a),.07)
+			fabric.set_pixel(x,y,softened)
+	pastel_jacket = ImageTexture.create_from_image(fabric)
 	actor.centered = false
 	actor.region_enabled = true
 	actor.region_filter_clip_enabled = true
@@ -563,10 +581,10 @@ func line(a,b,width,col=INK):
 # follows the distance between projected shoulder, elbow and wrist.
 func garment(root:Transform2D, anchor:Vector2, angle:float, dst:Rect2, src:Rect2, tint:=Color.WHITE):
 	draw_set_transform_matrix(root*Transform2D(angle,anchor))
-	draw_texture_rect_region(JACKET,dst,src,tint)
+	draw_texture_rect_region(pastel_jacket,dst,src,tint)
 
 func sleeve(root,shoulder,elbow,wrist,front,pocket):
-	var tint = Color.WHITE if front else Color("b9b0b0")
+	var tint = Color("edece4") if front else Color("b9b7b1")
 	var upper = elbow-shoulder
 	var lower = wrist-elbow
 	draw_set_transform_matrix(root)
@@ -596,6 +614,11 @@ func draw_hero():
 	var root = Transform2D(sin(clock*18)*.14*(balance_time/BALANCE_LIMIT),scale_xy,0,origin)
 	draw_set_transform_matrix(root)
 	var hip = p[0]
+	if carrying_lantern:
+		hip.y += 49*lantern_lower
+		for leg in [1,4]:
+			p[leg].x += 24*lantern_lower
+			p[leg].y += 12*lantern_lower
 	var brace = smoothstep(0,1,effort)
 	var tilt = clampf((p[7].x-hip.x)*.006,-.1,.18)+brace*(-.32 if pulling_box else .14)
 	var neck = hip+Vector2(0,-57).rotated(tilt)
@@ -628,9 +651,15 @@ func draw_hero():
 		else:
 			elbow = elbow.lerp(Vector2(reach*.64,hip.y-26 if arm==8 else hip.y-19),brace)
 			wrist = wrist.lerp(Vector2(reach,-99 if arm==8 else -91),brace)
-		if carrying_lantern and front:
-			elbow = Vector2(9,hip.y-8)
-			wrist = Vector2(41,-89)
+		if carrying_lantern and front and not lantern_released:
+			var sway = sin(clock*6)*motion.weight*3
+			elbow = shoulder+Vector2(4+sway,29)
+			wrist = elbow+Vector2(9+sway,27)
+			if lantern_lower > 0:
+				var grip = braced_arm(shoulder,Vector2(37,-44),35.0,33.0)
+				elbow = elbow.lerp(grip[0],lantern_lower)
+				wrist = wrist.lerp(grip[1],lantern_lower)
+			lantern_hand = root*(wrist+(wrist-elbow).normalized()*5)
 			sleeve(root,shoulder,elbow,wrist,true,0)
 		else:
 			sleeve(root,shoulder,elbow,wrist,front,pocket)
@@ -1007,8 +1036,6 @@ func draw_vista():
 		if depth == 3:
 			halo(x,y,36,36,color*Color(1,1,1,.38))
 		draw_circle(Vector2(x,y),1+depth*.8,color)
-	var title = ["2학년    여름의 열람실","3학년    가을의 연구실","4학년    겨울의 서울"][preview]
-	caption(title,960,958,34,Color("fff7ea"))
 	caption("←  →   둘러보기       2  3  4   배경 전환       1   게임 복귀",960,1022,23,Color("d8d6df"))
 
 func _draw():
@@ -1112,6 +1139,5 @@ func _draw():
 	if absf(hero-resting_at)<200 and warmth<1:
 		msg = "잠시 숨을 고르자"
 	elif done:
-		msg = "봄을 지나, 열람실로     ·     R   다시 시작"
+		msg = ""
 	caption(msg,960,968,31,Color("efeada"))
-	caption("첫 번째 봄     /     1학년",960,1026,21,Color("9ab5ac"))

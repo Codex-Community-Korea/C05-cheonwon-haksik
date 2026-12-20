@@ -14,6 +14,8 @@ var departure_camera := 0.0
 var departure_hero := 0.0
 var departure_friend := 0.0
 var show_controls := true
+var lantern_ground_x := 0.0
+var lantern_placed := false
 var overlay := ColorRect.new()
 var shade := ShaderMaterial.new()
 
@@ -127,6 +129,12 @@ func advance_intro(dt,axis,action):
 			if phase == Phase.ROAD:
 				camera = lerpf(camera,clampf(hero-830,0,POST-1570),1-exp(-5*dt))
 		Phase.LIGHT:
+			lantern_lower = smoothstep(.15,1.05,elapsed)*(1.-smoothstep(1.25,1.9,elapsed))
+			if elapsed>=1.05 and not lantern_placed:
+				lantern_placed = true
+				lantern_ground_x = lantern_hand.x+camera
+			if elapsed>=1.25:
+				lantern_released = true
 			var slide = smoothstep(.65,TRANSITION_TIME-.45,elapsed)
 			camera = lerpf(departure_camera,POST-212,slide)
 			friend_x = lerpf(departure_friend,departure_hero-FOLLOW_GAP,slide)
@@ -135,6 +143,7 @@ func advance_intro(dt,axis,action):
 					shade.set_shader_parameter("previous_scene",ImageTexture.create_from_image(get_viewport().get_texture().get_image()))
 				phase = Phase.SPRING
 				carrying_lantern = false
+				lantern_lower = 0
 				reset_checkpoint()
 				hero = 212-(POST-departure_hero)
 				camera = 0
@@ -165,8 +174,9 @@ func _draw():
 	actor.visible = false
 	draw_rect(SCREEN,Color.BLACK)
 	var light = Vector2(hero-camera+face*30,FLOOR-32-altitude*ACTOR_SCALE)
+	if lantern_placed:
+		light = Vector2(lantern_ground_x-camera,FLOOR-12)
 	var lit = phase==Phase.LIGHT
-	shade.set_shader_parameter("center",light/SCREEN.size)
 	shade.set_shader_parameter("bulb",Vector2(POST-camera,MIRROR_Y)/SCREEN.size)
 	shade.set_shader_parameter("lamp_power",smoothstep(0,2.7,elapsed) if lit else 0.0)
 	shade.set_shader_parameter("dim",smoothstep(2.85,TRANSITION_TIME,elapsed)*.2 if lit else 0.0)
@@ -209,9 +219,17 @@ func road(light,lit):
 	else:
 		draw_phone_pose(.16)
 	draw_hero()
-	draw_arc(light+Vector2(0,-9),9,PI,TAU,20,NIGHT,3,true)
-	draw_rect(Rect2(light-Vector2(9,12),Vector2(18,24)),NIGHT)
-	draw_rect(Rect2(light-Vector2(6,8),Vector2(12,16)),Color.WHITE)
+	var grip = lantern_hand.lerp(Vector2(lantern_ground_x-camera,FLOOR-28),smoothstep(1.05,1.25,elapsed)) if lantern_placed else lantern_hand
+	light = grip+Vector2(0,16)
+	if lantern_placed and elapsed>=1.25:
+		light = Vector2(lantern_ground_x-camera,FLOOR-12)
+	shade.set_shader_parameter("center",light/SCREEN.size)
+	halo(light.x,light.y,100,100,Color(1,1,1,.35))
+	draw_arc(light+Vector2(0,-8),8,PI,TAU,20,NIGHT,3,true)
+	draw_rect(Rect2(light-Vector2(8,12),Vector2(16,24)),NIGHT)
+	draw_rect(Rect2(light-Vector2(5,7),Vector2(10,14)),Color.WHITE)
+	if not lantern_released:
+		draw_circle(lantern_hand,3.0,NIGHT)
 	for i in 60:
 		draw_circle(Vector2(fposmod(i*127-camera*.82,1920),fposmod(i*71+clock*12,560)+450),1.6,Color.WHITE)
 	if phase==Phase.ROAD:
