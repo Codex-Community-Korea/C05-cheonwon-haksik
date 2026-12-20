@@ -11,9 +11,12 @@ func check():
 	outro.phase = outro.Phase.CITY
 	outro.ending_time = outro.BLOOM_END
 	for i in 4:
-		outro.advance_ending(.5)
+		var start = outro.SKETCH_START + i
+		outro.advance_ending(start + .01 - outro.ending_time)
 		assert(outro.sketch_index() == i and current_scene == outro)
-	outro.advance_ending(.26+outro.SKETCH_FADE)
+		outro.advance_ending(.98)
+		assert(outro.sketch_index() == i and outro.sketch_material.get_shader_parameter("ink_strength") == 1.)
+	outro.advance_ending(.02 + outro.SKETCH_FADE)
 	await scene_changed
 	var end = current_scene
 	assert(end.scene_file_path == "res://epilouge/ending.tscn" and end.index == 0)

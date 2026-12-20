@@ -957,7 +957,7 @@ func check():
 	snapshot("whiteout")
 	assert(game.ending_time < game.SKETCH_START)
 	for i in 4:
-		var middle = game.SKETCH_START+.25+i*.5
+		var middle = game.SKETCH_START + (i + .5)*game.SKETCH_DURATION
 		game.advance_ending(middle-game.ending_time)
 		assert(game.sketch_index() == i and game.overlay.material == game.sketch_material)
 		assert(game.sketch_material.get_shader_parameter("ink_strength") == 1.)
@@ -965,7 +965,7 @@ func check():
 		await process_frame
 		await process_frame
 		snapshot("ending-sketch-"+str(i))
-	game.advance_ending(.25+game.SKETCH_FADE*.5)
+	game.advance_ending((game.SKETCH_DURATION + game.SKETCH_FADE)*.5)
 	assert(game.sketch_index() == 3 and is_equal_approx(game.sketch_material.get_shader_parameter("ink_strength"),.5))
 	game.queue_redraw()
 	await process_frame
