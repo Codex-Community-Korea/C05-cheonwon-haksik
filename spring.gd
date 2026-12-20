@@ -820,7 +820,7 @@ func follow_friend(goal:float,dt:float):
 		friend_crossed = landing_progress >= 1
 		swing_angle = move_toward(swing_angle,-.82,dt*2.7)
 
-func draw_friend():
+func draw_friend(depth := 0.0):
 	if friend_assist > .01:
 		draw_assisting_friend()
 		return
@@ -836,13 +836,16 @@ func draw_friend():
 		draw_phone_pose()
 		return
 	var direction = friend_face
-	halo(friend_x-camera,surface_y(friend_x),144*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58))
+	var opacity = 1.-smoothstep(.18,1.,depth)
+	var feet_y = surface_y(friend_x)-depth*17
+	scale_px *= 1.-depth*.24
+	halo(friend_x-camera,feet_y,144*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58*opacity))
 	var hop = 0.0
 	for center in [3610,4490,5095,5410,6170,7795,8650,8970,10360]:
 		hop = maxf(hop,95*(1-pow((friend_x-center)/150.0,2)))
-	draw_set_transform(Vector2(friend_x-camera,surface_y(friend_x)-maxf(hop,friend_air)),0,Vector2(direction,1)*scale_px)
+	draw_set_transform(Vector2(friend_x-camera,feet_y-maxf(hop,friend_air)),0,Vector2(direction,1)*scale_px)
 	var dst = Rect2(left-FRIEND_ANCHORS[frame],-feet,390,656)
-	draw_texture_rect_region(FRIEND,dst,src,Color.BLACK)
+	draw_texture_rect_region(FRIEND,dst,src,Color(0,0,0,opacity))
 	draw_set_transform(Vector2.ZERO)
 
 func draw_assisting_friend():
@@ -1249,7 +1252,9 @@ func draw_vista(scene_index:int, scroll:float, time:float):
 		if depth == 3:
 			halo(x,y,36,36,color*Color(1,1,1,.38))
 		draw_circle(Vector2(x,y),1+depth*.8,color)
-	if scene_index == 0:
+	if scene_index == 2:
+		draw_rect(Rect2(0,0,1920,1080),Color(.055,.045,.13,.39))
+	elif scene_index == 0:
 		draw_rect(Rect2(0,0,1920,1080),Color(.025,.055,.12,.51))
 	if preview >= 0:
 		caption("←  →   둘러보기       2  3  4   배경 전환       1   게임 복귀",960,1022,23,Color("d8d6df"))

@@ -1,6 +1,6 @@
 extends "res://spring.gd"
 
-enum Phase { EXIT, ROAD, LIGHT, SPRING, LIBRARY }
+enum Phase { EXIT, ROAD, LIGHT, SPRING, LIBRARY, LAB, CITY }
 const POST = 2680.0
 const FLOOR = 844
 const ROAD_GAPS = [
@@ -13,7 +13,17 @@ const NIGHT = Color("101010")
 const SCREEN = Rect2(0,0,1920,1080)
 const TRANSITION_TIME = 3.6
 const SPRING_REVEAL_TIME = 4.2
-const LIBRARY_LENGTH = 3100.0
+const ROOM_LENGTH = 3100.0
+const ROOM_SPEED = {Phase.LIBRARY: 300, Phase.LAB: 260, Phase.CITY: 230}
+const ROOM_EXIT = ROOM_LENGTH - 335.0
+const DOOR_STOP = ROOM_EXIT - 165.0
+const DOOR_HALF_WIDTH = 43.0
+const DOOR_CONTACT = ROOM_EXIT - DOOR_HALF_WIDTH - 12.0
+const FINAL_LAMP = DOOR_STOP - 155.0
+var ending_time := -1.0
+var door_time := -1.0
+var door_friend_start := 0.0
+var door_depth := 0.0
 var passage_time := 0.0
 var phase := Phase.EXIT
 var elapsed := 0.0
@@ -29,7 +39,7 @@ var overlay := ColorRect.new()
 var shade := ShaderMaterial.new()
 
 func surface_y(wx:float) -> float:
-	if phase == Phase.LIBRARY:
+	if phase in [Phase.LIBRARY, Phase.LAB, Phase.CITY]:
 		return GROUND
 	if phase != Phase.SPRING:
 		for i in ROAD_GAPS.size():
@@ -54,6 +64,7 @@ shader_type canvas_item;
 uniform sampler2D screen : hint_screen_texture, filter_linear;
 uniform vec2 center;
 uniform vec2 bulb;
+uniform float whiteout = -1.0;
 uniform float reveal = -1.0;
 uniform float dim;
 uniform float lamp_power;
@@ -67,7 +78,11 @@ void fragment(){
 	float lamp_distance = length((UV-bulb)*vec2(1920.,1080.));
 	float lamp_light = exp(-lamp_distance*lamp_distance/135000.)*lamp_power;
 	COLOR = vec4(vec3(clamp(grey*max(illumination,lamp_light)+lamp_light*.12,0.,1.)*(1.-dim)),1.);
-	if(reveal >= 0.){
+	if(whiteout >= 0.){
+		float radius = mix(-180.,2250.,whiteout);
+		float light = 1.-smoothstep(radius-160.,radius+180.,lamp_distance);
+		COLOR = vec4(mix(c,vec3(1.),light),1.);
+	}else if(reveal >= 0.){
 		float d = length((UV-bulb)*vec2(1920.,1080.));
 		float front = mix(-100.,2350.,reveal);
 		float visible = 1.-smoothstep(front-470.,front+370.,d);
@@ -88,7 +103,7 @@ func _unhandled_key_input(event):
 		return
 	if (phase == Phase.SPRING and fade == 0 and not done) or (event is InputEventKey and event.keycode == KEY_F11):
 		super(event)
-	elif phase in [Phase.ROAD, Phase.LIBRARY] and fade == 0 and event is InputEventKey and event.pressed and not event.echo:
+	elif ending_time < 0 and (door_time < 0 or door_depth == 1) and phase in [Phase.ROAD, Phase.LIBRARY, Phase.LAB, Phase.CITY] and not done and fade == 0 and event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_DOWN:
 			begin_slide()
 		elif event.keycode in [KEY_UP,KEY_SPACE]:
@@ -100,12 +115,26 @@ func start_road():
 	elapsed = 0
 	queue_redraw()
 
+func next_stage():
+	match phase:
+		Phase.SPRING:
+			return Phase.LIBRARY
+		Phase.LIBRARY:
+			return Phase.LAB
+		Phase.LAB:
+			return Phase.CITY
+		_:
+			return Phase.SPRING
+
 func skip_stage():
-	if phase == Phase.LIBRARY and fade == 0:
+	if phase == Phase.CITY and fade == 0:
 		return
-	# Finish an incoming reveal at its own destination.
-	var to_library = phase == Phase.LIBRARY or (phase == Phase.SPRING and fade == 0)
-	phase = Phase.LIBRARY if to_library else Phase.SPRING
+	if fade == 0:
+		phase = next_stage()
+	ending_time = -1.0
+	shade.set_shader_parameter("whiteout",-1.0)
+	door_time = -1.0
+	door_depth = 0
 	preview = -1
 	met = true
 	saved = false
@@ -125,16 +154,16 @@ func skip_stage():
 	queue_redraw()
 
 func _physics_process(dt):
-	if phase == Phase.LIBRARY:
+	if done:
+		advance_passage(dt)
+		return
+	if phase in [Phase.LIBRARY, Phase.LAB, Phase.CITY]:
 		clock += dt
 		if fade > 0:
 			advance_reveal(dt)
 		else:
-			advance_library(dt,Input.get_axis("ui_left","ui_right"))
+			advance_room(dt,Input.get_axis("ui_left","ui_right"),Input.is_key_pressed(KEY_E))
 		queue_redraw()
-		return
-	if phase == Phase.SPRING and done:
-		advance_passage(dt)
 		return
 	if phase == Phase.SPRING:
 		if fade>0:
@@ -170,7 +199,8 @@ func advance_passage(dt):
 	if passage_time >= TRANSITION_TIME:
 		if DisplayServer.get_name() != "headless":
 			shade.set_shader_parameter("previous_scene",ImageTexture.create_from_image(get_viewport().get_texture().get_image()))
-		phase = Phase.LIBRARY
+		phase = next_stage()
+		passage_time = 0
 		hero -= camera
 		friend_x -= camera
 		camera = 0
@@ -189,17 +219,57 @@ func advance_passage(dt):
 		motion.advance(dt,0,0,false,false)
 		friend_motion = move_toward(friend_motion,0,dt*8)
 		var slide = smoothstep(.75,TRANSITION_TIME,passage_time)
-		camera = lerpf(departure_camera,END+75-START_LAMP,slide)
-		hero = lerpf(departure_hero,END+75-START_OFFSET,slide)
-		friend_x = lerpf(departure_friend,END+75-START_OFFSET-FOLLOW_GAP,slide)
+		var exit_lamp = END+75 if phase == Phase.SPRING else ROOM_EXIT
+		camera = lerpf(departure_camera,exit_lamp-START_LAMP,slide)
+		hero = lerpf(departure_hero,exit_lamp-START_OFFSET,slide)
+		friend_x = lerpf(departure_friend,exit_lamp-START_OFFSET-FOLLOW_GAP,slide)
 	queue_redraw()
 
-func advance_library(dt,axis):
+func advance_door(dt):
+	door_time += dt
+	jump_buffer = 0
+	windup = 0
+	advance_jump(dt)
+	motion.advance(dt,0,0,false,altitude>0)
+	var old = friend_x
+	var walk = clampf((door_time-.35)/2.25,0,1)
+	friend_x = lerpf(door_friend_start,ROOM_EXIT,smoothstep(0,1,walk))
+	var previous_depth = door_depth
+	door_depth = smoothstep(2.12,3.22,door_time)
+	var distance = absf(friend_x-old)+55*(door_depth-previous_depth)
+	friend_stride += distance*.045
+	friend_motion = move_toward(friend_motion,1 if distance>.01 else 0,dt*9)
+
+func advance_room(dt,axis,action):
+	if ending_time >= 0:
+		advance_ending(dt)
+		return
+	if door_time >= 0 and door_depth < 1:
+		advance_door(dt)
+		return
+	var pressed = action and not held
+	held = action
 	var before = hero
 	advance_jump(dt)
-	move_runner(dt,axis,300,2200,false)
-	hero = clampf(hero+speed*dt,90,LIBRARY_LENGTH-100)
+	move_runner(dt,axis,ROOM_SPEED[phase],2200,action)
+	var limit = ROOM_EXIT-75
+	if phase == Phase.CITY:
+		limit = DOOR_CONTACT if door_depth == 1 else DOOR_STOP
+	hero = clampf(hero+speed*dt,90,limit)
+	if phase != Phase.CITY and pressed and hero >= ROOM_EXIT-120 and altitude == 0 and windup == 0:
+		done = true
+		arrive(ROOM_EXIT)
 	motion.advance(dt,absf(hero-before),speed,false,altitude>0)
+	if door_depth == 1:
+		camera = lerpf(camera,clampf(hero-740,0,ROOM_LENGTH-1920),1-exp(-dt*5))
+		if hero >= DOOR_CONTACT:
+			ending_time = 0
+			speed = 0
+			slide_left = 0
+			jump_buffer = 0
+			windup = 0
+			face = 1
+		return
 	var old = friend_x
 	var gap = hero-friend_x
 	if absf(gap)>FOLLOW_GAP and gap*(hero-before)>0:
@@ -208,7 +278,16 @@ func advance_library(dt,axis):
 		friend_face = signf(gap)
 	friend_stride += absf(friend_x-old)*.045
 	friend_motion = move_toward(friend_motion,1 if old!=friend_x else 0,dt*9)
-	camera = lerpf(camera,clampf(hero-740,0,LIBRARY_LENGTH-1920),1-exp(-dt*5))
+	camera = lerpf(camera,clampf(hero-740,0,ROOM_LENGTH-1920),1-exp(-dt*5))
+	if phase == Phase.CITY and hero >= DOOR_STOP:
+		door_time = 0
+		door_friend_start = friend_x
+		speed = 0
+		face = 1
+		friend_face = 1
+		slide_left = 0
+		jump_buffer = 0
+		windup = 0
 
 func advance_intro(dt,axis,action):
 	var pressed = action and not held
@@ -311,11 +390,59 @@ func advance_intro(dt,axis,action):
 	motion.advance(dt,absf(hero-before),absf(hero-before)/dt,false,altitude>0)
 	queue_redraw()
 
+func advance_ending(dt):
+	var previous = ending_time
+	ending_time += dt
+	advance_jump(dt)
+	motion.advance(dt,0,0,false,altitude>0)
+	if previous < .55 and ending_time >= .55:
+		arrive(FINAL_LAMP)
+	if ending_time >= .55:
+		warmth = minf(1,warmth+dt)
+		overlay.visible = true
+		shade.set_shader_parameter("bulb",Vector2(FINAL_LAMP-camera,MIRROR_Y)/SCREEN.size)
+		shade.set_shader_parameter("whiteout",smoothstep(.85,3.85,ending_time))
+
+func draw_dining_door():
+	var x = ROOM_EXIT-camera
+	if x > SCREEN.size.x+480:
+		return
+	var door = Rect2(x-DOOR_HALF_WIDTH,GROUND-150,DOOR_HALF_WIDTH*2,150)
+	if ending_time >= 0:
+		draw_rect(door,Color.BLACK)
+		return
+	var distance = ROOM_EXIT-hero
+	var light = 1.-smoothstep(450,1300,distance)
+	var reveal = 1.-smoothstep(235,940,distance)
+	var glow = light*(.69+.035*sin(clock*2))
+	var gold = Color(1,.80,.59,.32*glow)
+	halo(x,GROUND,450,90,gold)
+	halo(x,GROUND-65,405,365,Color(1,.74,.53,.23*glow))
+	var spill = PackedVector2Array([Vector2(door.position.x,GROUND),door.end,
+		Vector2(x+95,GROUND+150),Vector2(x-155,GROUND+150)])
+	draw_polygon(spill,PackedColorArray([gold,gold,Color(gold,0),Color(gold,0)]))
+	var top = Color(.78,.67,.62,.90*reveal)
+	var bottom = Color(.95,.84,.68,.96*reveal)
+	draw_polygon(PackedVector2Array([door.position,Vector2(door.end.x,door.position.y),
+		door.end,Vector2(door.position.x,GROUND)]),PackedColorArray([top,top,bottom,bottom]))
+	halo(x,GROUND-60,230,265,Color(1,.88,.68,.18*glow))
+	for i in 14:
+		var age = fposmod(i*.618+clock*.14,1.)
+		var px = x+sin(i*13.7+age)*78
+		draw_circle(Vector2(px,GROUND-age*175),1+i%3,Color(1,.93,.72,glow*sin(PI*age)))
+
 func _draw():
-	if phase == Phase.LIBRARY:
-		draw_vista(0,2*camera/(LIBRARY_LENGTH-1920)-1,clock)
+	if phase in [Phase.LIBRARY, Phase.LAB, Phase.CITY]:
+		var scroll = clampf(2*camera/(ROOM_LENGTH-1920)-1,-1,1)
+		draw_vista(phase-Phase.LIBRARY,scroll,clock)
+		if phase == Phase.CITY:
+			lamp(FINAL_LAMP,ending_time >= .55)
+			draw_dining_door()
+		else:
+			lamp(ROOM_EXIT,done)
 		lamp(START_LAMP,true)
-		draw_friend()
+		if door_depth < 1:
+			draw_friend(door_depth)
 		draw_hero()
 		return
 	if phase==Phase.SPRING:
