@@ -9,6 +9,51 @@ func check():
 	game.set_physics_process(false)
 	await process_frame
 	await process_frame
+	assert(game.phase == game.Phase.EXIT and game.carrying_lantern)
+	snapshot("door")
+	for i in 24:
+		game.advance_intro(1.0/60,1,true)
+	assert(game.hero == 240)
+	for i in 136:
+		game.advance_intro(1.0/60,1,true)
+	assert(game.phase == game.Phase.ROAD)
+	await process_frame
+	await process_frame
+	snapshot("dark")
+	for i in 500:
+		game.advance_intro(1.0/60,1,true)
+	assert(not game.met)
+	assert(not game.show_controls and game.hero-game.camera>1400)
+	await process_frame
+	await process_frame
+	snapshot("phone")
+	game.advance_intro(.016,0,false)
+	game.advance_intro(.016,0,true)
+	for i in 40:
+		game.advance_intro(.016,1,true)
+	assert(game.met and game.phase == game.Phase.ROAD)
+	game.advance_intro(.016,0,false)
+	game.advance_intro(.016,0,true)
+	assert(game.phase == game.Phase.LIGHT)
+	for i in 53:
+		game.advance_intro(.016,0,false)
+	await process_frame
+	await process_frame
+	snapshot("bloom")
+	for i in 67:
+		if game.phase == game.Phase.LIGHT:
+			game.advance_intro(.016,0,false)
+	assert(game.phase == game.Phase.SPRING and game.met)
+	for i in 54:
+		game._physics_process(1.0/60)
+	await process_frame
+	await process_frame
+	snapshot("reveal")
+	for i in 74:
+		game._physics_process(1.0/60)
+	assert(not game.overlay.visible)
+	await process_frame
+	await process_frame
 	snapshot("start")
 	var key = InputEventKey.new()
 	key.pressed = true
@@ -22,6 +67,18 @@ func check():
 	key.keycode = KEY_1
 	game._unhandled_key_input(key)
 	assert(game.preview == -1 and game.hero == 340)
+	for i in 24:
+		game.step(1.0/60,1,false,true)
+	assert(game.motion.run == 0)
+	await process_frame
+	await process_frame
+	snapshot("walk")
+	walk(game,22,false)
+	assert(game.motion.run > .95)
+	await process_frame
+	await process_frame
+	snapshot("jog")
+	game.reset_checkpoint()
 	key.keycode = KEY_SPACE
 	game._unhandled_key_input(key)
 	walk(game,27,false)
@@ -35,14 +92,26 @@ func check():
 	await process_frame
 	snapshot("land")
 	walk(game,200,false)
-	assert(not game.met and game.hero == 785)
-	walk(game,1,true)
+	assert(game.met and game.hero > 870)
 	walk(game,18,false)
 	await process_frame
 	await process_frame
-	snapshot("wave")
+	snapshot("joined")
 	walk(game,200,false)
 	assert(game.met and game.bottle == 1640)
+	assert(game.friend_x < game.hero)
+	for i in 65:
+		var previous = game.friend_x
+		game.step(1.0/60,-1,false)
+		if game.friend_x < previous:
+			assert(game.friend_x > game.hero)
+	assert(game.friend_x > game.hero)
+	for i in 80:
+		var previous = game.friend_x
+		game.step(1.0/60,1,false)
+		if game.friend_x > previous:
+			assert(game.friend_x < game.hero)
+	assert(game.friend_x < game.hero)
 	key.keycode = KEY_UP
 	game._unhandled_key_input(key)
 	walk(game,35,true)
@@ -52,6 +121,15 @@ func check():
 	await process_frame
 	await process_frame
 	snapshot("brace")
+	assert(game.friend_assist > .9)
+	var left = false
+	var right = false
+	for i in 48:
+		walk(game,1,true)
+		var pose = game.motion.pose(game.clock,game.effort,0,0,0,0)
+		left = left or pose[3].x > pose[6].x+15
+		right = right or pose[6].x > pose[3].x+15
+	assert(left and right)
 	var pos = game.bottle
 	walk(game,45,false)
 	assert(game.bottle == pos and pos > 1640)
@@ -96,5 +174,12 @@ func walk(game,frames,action):
 func snapshot(label):
 	if DisplayServer.get_name() != "headless":
 		var img = root.get_texture().get_image()
+		var game = root.get_child(0)
+		if game.preview < 0:
+			var center = Vector2(game.hero-game.camera,game.GROUND-game.altitude*game.ACTOR_SCALE)
+			var pixel = Vector2i(center*Vector2(img.get_size())/Vector2(1920,1080))
+			var detail = img.get_region(Rect2i(pixel-Vector2i(84,114),Vector2i(168,132)))
+			detail.resize(336,264,Image.INTERPOLATE_NEAREST)
+			detail.save_png("user://detail-"+label+".png")
 		img.resize(800,450)
 		img.save_png("user://"+label+".png")

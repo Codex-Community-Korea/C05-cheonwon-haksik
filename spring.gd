@@ -17,11 +17,13 @@ const GAP = 2130.0
 const BOX_START = 2510.0
 const BEAM_X = 2870.0
 const LAMP_X = 3310.0
-const ACTOR_SCALE = .62
-const BOTTLE_STOP = 82*ACTOR_SCALE
-const BOX_STOP = 116*ACTOR_SCALE
-const GAP_RADIUS = 61*ACTOR_SCALE
-const LAMP_SCALE = .78*ACTOR_SCALE
+const ACTOR_SCALE = .59
+const PROP_SCALE = .62
+const FOLLOW_GAP = 91.0
+const BOTTLE_STOP = 83*ACTOR_SCALE+13*PROP_SCALE
+const BOX_STOP = 81*ACTOR_SCALE+70*PROP_SCALE
+const GAP_RADIUS = 61*PROP_SCALE
+const LAMP_SCALE = .78*PROP_SCALE
 const MIRROR_Y = GROUND-420*LAMP_SCALE
 const END = 3180.0
 var box := BOX_START
@@ -29,10 +31,10 @@ var reflected := false
 var held := false
 var gate := 0.0
 var hero := 340.0
+var carrying_lantern := false
 var friend_x := 870.0
 var bottle := 1640.0
 var camera := 0.0
-var stride := 0.0
 var face := 1.0
 var speed := 0.0
 var clock := 0.0
@@ -48,7 +50,8 @@ var jump_buffer := 0.0
 var windup := 0.0
 var landing := 0.0
 var impact_x := 0.0
-var greeting := 0.0
+var friend_assist := 0.0
+var friend_rig = preload("res://motion.gd").new()
 var effort := 0.0
 var friend_stride := 0.0
 var friend_motion := 0.0
@@ -57,17 +60,14 @@ var font := SystemFont.new()
 var glow := GradientTexture2D.new()
 
 const HERO_IDLE = preload("res://assets/characters/hero-idle.png")
-const HERO_MOTION = preload("res://assets/characters/hero-motion.png")
-# Source rectangles, then horizontal foot anchors in sheet pixels.
-const POSES = [
-	Rect2(35,15,241,424), Rect2(340,15,176,429), Rect2(564,15,279,429), Rect2(904,15,166,429),
-	Rect2(51,578,210,327), Rect2(293,464,226,394), Rect2(577,477,250,424), Rect2(901,471,171,433),
-	Rect2(5,952,274,399), Rect2(279,952,275,399), Rect2(556,952,262,399), Rect2(819,952,291,399)
-]
-const ANCHORS = [145,410,688,977,142,410,679,963,158,430,699,981]
+const JACKET = preload("res://assets/characters/jacket.png")
+const BODY_RECT = Rect2(256,8,400,690)
+const UPPER_RECT = Rect2(1024,76,236,590)
+const LOWER_RECT = Rect2(1650,160,198,515)
+const Motion = preload("res://motion.gd")
+var motion = Motion.new()
 var actor := Sprite2D.new()
 var key_white := ShaderMaterial.new()
-var moving := false
 
 func _ready():
 	actor.centered = false
@@ -135,15 +135,15 @@ func reset_checkpoint():
 	jump_buffer = 0
 	windup = 0
 	landing = 0
-	greeting = 0
+	friend_assist = 0
+	friend_rig = Motion.new()
 	effort = 0
 	push = false
-	stride = 0
-	moving = false
+	motion = Motion.new()
 	friend_motion = 0
 	friend_face = 1
 	hero = 810 if met else 340
-	friend_x = 960 if met else 870
+	friend_x = hero-FOLLOW_GAP if met else 870
 	bottle = 1640
 	box = BOX_START
 	reflected = false
@@ -154,7 +154,7 @@ func reset_checkpoint():
 	fall = 0
 	filled = false
 	blink = .65
-	camera = maxf(hero-650,0)
+	camera = maxf(hero-840,0)
 
 func _physics_process(dt):
 	var axis = Input.get_axis("ui_left","ui_right")
@@ -163,7 +163,7 @@ func _physics_process(dt):
 		preview_time += dt
 		queue_redraw()
 		return
-	step(dt,axis,Input.is_key_pressed(KEY_E))
+	step(dt,axis,Input.is_key_pressed(KEY_E),Input.is_key_pressed(KEY_SHIFT))
 
 func advance_jump(dt:float):
 	landing = maxf(0,landing-dt)
@@ -171,7 +171,7 @@ func advance_jump(dt:float):
 		windup = maxf(0,windup-dt)
 		if windup == 0:
 			lift = 850
-	elif jump_buffer > 0 and altitude == 0 and greeting == 0 and not push:
+	elif jump_buffer > 0 and altitude == 0 and not push:
 		windup = .075
 		jump_buffer = 0
 		landing = 0
@@ -184,12 +184,11 @@ func advance_jump(dt:float):
 			landing = .32
 			impact_x = hero
 
-func step(dt:float,axis:float,action:bool):
+func step(dt:float,axis:float,action:bool,walking:=false):
 	var pressed = action and not held
 	held = action
 	clock += dt
 	blink = maxf(0,blink-dt)
-	greeting = maxf(0,greeting-dt)
 	if not done:
 		advance_jump(dt)
 	else:
@@ -198,20 +197,10 @@ func step(dt:float,axis:float,action:bool):
 	push = false
 	if not done:
 		var prev = hero
-		if greeting > 0:
-			axis = 0
-		speed = move_toward(speed,axis*350,dt*(2600 if grounded else 1550))
+		speed = move_toward(speed,axis*(136 if walking else 350),dt*(2600 if grounded else 1550))
 		if axis != 0:
 			face = signf(axis)
 		hero = maxf(110,hero+dt*speed)
-		if not met:
-			hero = minf(hero,785)
-			if hero >= 690 and action and grounded:
-				met = true
-				greeting = .78
-				face = 1
-				speed = 0
-				chime(523)
 		if not filled and hero >= bottle-BOTTLE_STOP:
 			push = action and axis > 0 and grounded
 			if push:
@@ -245,24 +234,27 @@ func step(dt:float,axis:float,action:bool):
 			if hero >= END and grounded:
 				done = true
 				chime(784)
-		moving = absf(hero-prev) > .1 and not done
-		stride += absf(hero-prev)*.048
-		if absf(hero-prev)<.1:
-			stride = lerpf(stride,roundf(stride/PI)*PI,dt*12)
+		motion.advance(dt,absf(hero-prev),speed,push,altitude>0)
 		var old_friend = friend_x
-		if met and greeting == 0:
-			var goal = maxf(965,hero+112)
-			if hero < GAP+130:
-				goal = minf(goal,1430) if hero < 1450 else hero-95
-			if filled:
-				goal = hero-95
-			friend_x = move_toward(friend_x,goal,dt*430)
+		if met and push:
+			friend_x = move_toward(friend_x,hero-48,dt*440)
+		elif met:
+			# Wait as the player turns back and passes, then follow from behind.
+			var gap = hero-friend_x
+			if absf(gap)>FOLLOW_GAP and (hero-prev)*gap>0:
+				friend_x = move_toward(friend_x,hero-signf(gap)*FOLLOW_GAP,dt*400)
 		if old_friend != friend_x:
 			friend_face = signf(friend_x-old_friend)
+		elif met and absf(hero-friend_x)>12:
+			friend_face = signf(hero-friend_x)
+		friend_rig.advance(dt,absf(friend_x-old_friend),0,push,false)
+		friend_assist = move_toward(friend_assist,1 if push else 0,dt*7)
 		friend_stride += absf(friend_x-old_friend)*.045
 		friend_motion = move_toward(friend_motion,1 if old_friend != friend_x else 0,dt*10)
+	else:
+		motion.advance(dt,0,0,false,false)
 	effort = move_toward(effort,1 if push else 0,dt*7)
-	camera = lerpf(camera,clampf(hero-645,0,2110),1-exp(-dt*5))
+	camera = lerpf(camera,clampf(hero-840,0,END-1500),1-exp(-dt*5))
 	queue_redraw()
 
 func halo(x,y,w,h,color):
@@ -273,59 +265,140 @@ func line(a,b,width,col=INK):
 	draw_circle(a,width*.5,col)
 	draw_circle(b,width*.5,col)
 
+# The torso always uses the same local dimensions. Only sleeve length
+# follows the distance between projected shoulder, elbow and wrist.
+func garment(root:Transform2D, anchor:Vector2, angle:float, dst:Rect2, src:Rect2, tint:=Color.WHITE):
+	draw_set_transform_matrix(root*Transform2D(angle,anchor))
+	draw_texture_rect_region(JACKET,dst,src,tint)
+
+func sleeve(root,shoulder,elbow,wrist,front,pocket):
+	var tint = Color.WHITE if front else Color("b9b0b0")
+	var upper = elbow-shoulder
+	var lower = wrist-elbow
+	draw_set_transform_matrix(root)
+	if pocket < .8:
+		var hand = wrist+lower.normalized()*8*(1-pocket)
+		line(wrist,hand,10,Color("171619"))
+	garment(root,shoulder,upper.angle()-PI/2,Rect2(-11,-9,22,upper.length()+17),UPPER_RECT,tint)
+	garment(root,elbow,lower.angle()-PI/2,Rect2(-10,-8,20,lower.length()+10),LOWER_RECT,tint)
+
 func draw_hero():
-	var frame = -1
-	var cycle = int(stride*2/PI)%4
-	if windup > 0 or landing > .23:
-		frame = 4
-	elif altitude > 0:
-		frame = 5 if lift > -80 else 6
-	elif greeting > 0:
-		frame = 7
-	elif push or (effort > .4 and face > 0):
-		frame = 8+cycle
-	elif moving:
-		frame = cycle
-	var idle = frame == -1
-	var src = Rect2(438,218,319,963) if idle else POSES[frame]
-	var pivot = 598 if idle else ANCHORS[frame]
-	var ratio = ACTOR_SCALE*172.0/(952 if idle else 409)
-	var breath = 1+.008*sin(clock*3) if idle else 1.0
+	var p = motion.pose(clock,effort,windup,landing,altitude,lift)
+	var origin = Vector2(hero-camera,GROUND-altitude*ACTOR_SCALE)
+	var scale_xy = Vector2(face,1)*ACTOR_SCALE
+	halo(origin.x,GROUND,(144+altitude*.32)*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58-altitude*.0024))
 	actor.visible = true
-	actor.texture = HERO_IDLE if idle else HERO_MOTION
-	actor.material = key_white if idle else null
-	actor.region_rect = src
-	actor.offset = Vector2(src.position.x-pivot,-src.size.y+5)
-	actor.scale = Vector2(face,breath)*ratio
-	actor.position = Vector2(hero-camera,GROUND-altitude*ACTOR_SCALE)
-	if frame >= 8:
-		var palm_x = [276,549,817,1100][cycle]
-		var contact = box-70*ACTOR_SCALE if fall == 1 else bottle-13*ACTOR_SCALE
-		if push and face > 0:
-			actor.position.x = contact-camera-(palm_x-pivot)*ratio
-		actor.scale.y *= .94
-	halo(hero-camera,GROUND,(144+altitude*.32)*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58-altitude*.0024))
+	actor.material = key_white
+	actor.texture = HERO_IDLE
+	var root = Transform2D(0,scale_xy,0,origin)
+	draw_set_transform_matrix(root)
+	var hip = p[0]
+	var brace = smoothstep(0,1,effort)
+	var tilt = clampf((p[7].x-hip.x)*.006,-.1,.18)+brace*.14
+	var neck = hip+Vector2(0,-57).rotated(tilt)
+	var jump = 1.0 if altitude>0 or windup>0 else landing/.32
+	var pocket = (1-motion.weight)*(1-brace)*(1-jump)
+	for leg in [1,4]:
+		var shade = Color("141417") if leg==1 else Color("29282b")
+		var ankle = p[leg+1]
+		var toe = p[leg+2]
+		if altitude == 0:
+			ankle.y = minf(ankle.y,-7)
+			toe.y = minf(toe.y,-4)
+		line(hip,p[leg],19,shade)
+		line(p[leg],ankle,15,shade)
+		line(ankle,toe,9,Color("121115"))
+		line(toe,toe+(toe-ankle).normalized()*4,7,Color("121115"))
+
+	var reach = 73.0 if fall<1 else 71.0
+	for arm in [8,11]:
+		var front = arm==11
+		var shoulder = neck+Vector2(-9 if front else 6,11).rotated(tilt)
+		var elbow = shoulder+(p[arm+1]-p[arm])*.86
+		var wrist = elbow+(p[arm+2]-p[arm+1])*.9
+		elbow = elbow.lerp(hip+Vector2(-17 if front else 10,-19),pocket)
+		wrist = wrist.lerp(hip+Vector2(6 if front else 19,-9),pocket)
+		elbow = elbow.lerp(Vector2(reach*.64,hip.y-26 if arm==8 else hip.y-19),brace)
+		wrist = wrist.lerp(Vector2(reach,-99 if arm==8 else -91),brace)
+		if carrying_lantern and front:
+			elbow = Vector2(9,hip.y-8)
+			wrist = Vector2(41,-89)
+			sleeve(root,shoulder,elbow,wrist,true,0)
+		else:
+			sleeve(root,shoulder,elbow,wrist,front,pocket)
+		if not front:
+			garment(root,hip,tilt,Rect2(-21,-63,42,69),BODY_RECT)
+	draw_set_transform(Vector2.ZERO)
+	actor.region_rect = Rect2(508,218,248,212)
+	actor.offset = Vector2(-99,-210)
+	actor.scale = scale_xy*.19
+	actor.position = origin+(neck+Vector2(0,2))*scale_xy
+	actor.rotation = face*(tilt*.45+sin(motion.phase*TAU*2)*.024*motion.weight)
 
 const FRIEND = preload("res://assets/characters/friend.png")
 const FRIEND_ANCHORS = [221,571,923,215,580,928]
 
 func draw_friend():
-	var wave = not met or greeting > 0
+	if friend_assist > .01:
+		draw_assisting_friend()
+		return
 	var frame = 0
-	if wave:
-		frame = 1 if sin(clock*8)>0 else 2
-	elif friend_motion > .2 and not done:
+	if friend_motion > .2 and not done:
 		frame = [3,4,5,4][int(friend_stride*2/PI)%4]
 	var row = 0 if frame < 3 else 1
 	var left = [0,400,780][frame%3]
 	var src = Rect2(left,row*656,390,656)
 	var feet = 606 if row == 0 else 569
 	var scale_px = ACTOR_SCALE*172.0/(544 if row == 0 else 520)
-	var direction = -1 if wave else friend_face
+	var direction = friend_face
 	halo(friend_x-camera,GROUND,144*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58))
+	if not met:
+		draw_phone_pose()
+		return
 	draw_set_transform(Vector2(friend_x-camera,GROUND),0,Vector2(direction,1)*scale_px)
 	var dst = Rect2(left-FRIEND_ANCHORS[frame],-feet,390,656)
 	draw_texture_rect_region(FRIEND,dst,src,Color.BLACK)
+	draw_set_transform(Vector2.ZERO)
+
+func draw_assisting_friend():
+	var p = friend_rig.pose(clock,friend_assist,0,0,0,0)
+	var hip = p[0]
+	var neck = hip+Vector2(26,-54)
+	draw_set_transform(Vector2(friend_x-camera,GROUND),0,Vector2.ONE*ACTOR_SCALE)
+	for leg in [1,4]:
+		line(hip,p[leg],17,Color.BLACK)
+		line(p[leg],p[leg+1],13,Color.BLACK)
+		line(p[leg+1],p[leg+2],9,Color.BLACK)
+	line(hip,neck,29,Color.BLACK)
+	draw_texture_rect_region(FRIEND,Rect2(neck+Vector2(-14,-37),Vector2(34,39)),Rect2(160,50,175,115),Color.BLACK)
+	var hand = Vector2((hero-friend_x)/ACTOR_SCALE-17,-88)
+	for offset in [-5,5]:
+		var elbow = neck.lerp(hand,.52)+Vector2(0,15+offset)
+		line(neck+Vector2(0,8),elbow,12,Color.BLACK)
+		line(elbow,hand+Vector2(0,offset),10,Color.BLACK)
+	draw_set_transform(Vector2.ZERO)
+
+func draw_phone_pose(lean := 0.0):
+	var base = Vector2(friend_x-camera,GROUND)
+	var flip = Vector2(-1,1)*ACTOR_SCALE
+	var unit = 172.0/544
+	var nod = sin(clock*1.6)
+	var pose = Transform2D(lean,base).scaled_local(flip)
+	draw_set_transform_matrix(pose.scaled_local(Vector2.ONE*unit))
+	draw_texture_rect_region(FRIEND,Rect2(-61,-456,140,456),Rect2(160,150,140,456),Color.BLACK)
+	var neck = Vector2(1,-141)
+	draw_set_transform_matrix(pose)
+	line(Vector2(0,-125),Vector2(2,-149),13,Color.BLACK)
+	draw_set_transform_matrix(pose*Transform2D(.38+nod*.035,neck).scaled_local(Vector2.ONE*unit))
+	draw_texture_rect_region(FRIEND,Rect2(-61,-109,175,115),Rect2(160,50,175,115),Color.BLACK)
+	draw_set_transform_matrix(pose)
+	var phone = Vector2(40,-116+nod*1.4)
+	line(Vector2(0,-132),Vector2(9,-99),13,Color.BLACK)
+	line(Vector2(9,-99),phone+Vector2(-4,6),10,Color.BLACK)
+	halo(phone.x,phone.y,78,73,Color(.7,.95,1,.43))
+	line(phone+Vector2(-4,9),phone+Vector2(4,-10),7,Color.BLACK)
+	line(phone+Vector2(-6,5),phone+Vector2(0,-9),3,Color("d4f6ff"))
+	line(Vector2(25,-105),phone+Vector2(-7,1+sin(clock*5)*3),4,Color.BLACK)
 	draw_set_transform(Vector2.ZERO)
 
 func lamp(wx,on):
@@ -361,8 +434,8 @@ func puzzle():
 	draw_rect(Rect2(x-GAP_RADIUS,GROUND,2*GAP_RADIUS,240),Color("080f15"))
 	path_segment(-50,GAP-GAP_RADIUS)
 	path_segment(GAP+GAP_RADIUS,4200)
-	var height = .76*ACTOR_SCALE
-	draw_set_transform(Vector2(bottle-camera,GROUND+fall*172*height),0,Vector2((1+fall)*ACTOR_SCALE,height))
+	var height = .76*PROP_SCALE
+	draw_set_transform(Vector2(bottle-camera,GROUND+fall*172*height),0,Vector2((1+fall)*PROP_SCALE,height))
 	draw_rect(Rect2(-32,-105,64,105),Color.BLACK)
 	draw_circle(Vector2(0,-105),32,Color.BLACK)
 	draw_rect(Rect2(-13,-161,26,56),Color.BLACK)
@@ -383,12 +456,12 @@ func mirror_puzzle():
 	draw_polyline(rays,light,6,true)
 	halo(beam_end.x,beam_end.y,180,180,Color(1,.97,.73,.85))
 	# The mirror stays on its stand while the crate sinks into the path.
-	draw_set_transform(Vector2(x,GROUND),0,Vector2.ONE*ACTOR_SCALE)
+	draw_set_transform(Vector2(x,GROUND),0,Vector2.ONE*PROP_SCALE)
 	draw_rect(Rect2(-5,center.y,10,-center.y),black)
 	var offset = Vector2(52,52 if reflected else -52)
 	line(center-offset,center+offset,15,black)
 	draw_circle(center,13,black)
-	draw_rect(Rect2((source-x)/ACTOR_SCALE-85,0,170,10),black)
+	draw_rect(Rect2((source-x)/PROP_SCALE-85,0,170,10),black)
 	var top = -130*(1-gate)
 	draw_rect(Rect2(-70,top,140,130),black)
 	for side in [-1,1]:
@@ -469,24 +542,15 @@ func _draw():
 			halo(x,y,42,42,Color(1,.96,.72,.24))
 			draw_circle(Vector2(x,y),1+k,Color(1,.99,.87,.59+.32*sin(clock+i)))
 	halo(960,1110,2700,470,Color(.02,.06,.09,.8))
-	var msg = "←   →    걷기       Space / ↑    점프"
-	if not met and hero >= 650:
-		msg = "E    친구에게 인사하기"
-	elif greeting > 0:
-		msg = "같이 가자!"
-	elif met:
-		msg = "E  +  →    길게 눌러 병 밀기" if hero > 1250 and not filled else "→    다음 가로등까지"
+	var msg = ""
+	if hero > 1250 and not filled:
+		msg = "E  +  →    길게 눌러 병 밀기"
 	if filled and fall == 1:
-		if box < BEAM_X:
+		if box < BEAM_X and hero > BOX_START-300:
 			msg = "E  +  →    상자를 빛 아래까지 밀기"
-		elif not reflected:
-			msg = "E를 놓았다가 다시 눌러 거울 돌리기" if hero >= box-165*ACTOR_SCALE else "→    거울 가까이 가기"
-		else:
-			msg = "→    불이 켜진 가로등으로"
+		elif box == BEAM_X and not reflected and hero >= box-165*ACTOR_SCALE:
+			msg = "E를 놓았다가 다시 눌러 거울 돌리기"
 	if done:
 		msg = "봄을 지나, 열람실로     ·     R   다시 시작"
 	caption(msg,960,968,31,Color("efeada"))
 	caption("첫 번째 봄     /     1학년",960,1026,21,Color("9ab5ac"))
-	if not met:
-		halo(friend_x-camera-18,GROUND-157,194,89,Color(1,1,.94,.95))
-		caption("여기야!",friend_x-camera-18,GROUND-145,28,INK)
