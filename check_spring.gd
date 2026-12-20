@@ -21,9 +21,17 @@ func check():
 	await process_frame
 	await process_frame
 	snapshot("dark")
-	for i in 500:
+	# Walking into the first gap should return to the safe path.
+	for i in 125:
+		game.advance_intro(1.0/60,1,false)
+	assert(game.hero < game.ROAD_GAPS[0].x)
+	for i in 650:
+		for gap in game.ROAD_GAPS:
+			if game.hero >= gap.x-50 and game.hero < gap.x-34 and game.altitude == 0 and game.windup == 0:
+				game.jump_buffer = .13
 		game.advance_intro(1.0/60,1,true)
 	assert(not game.met)
+	assert(game.road_retry_x == game.ROAD_GAPS[-1].y+35)
 	assert(not game.show_controls and game.hero-game.camera>1400)
 	await process_frame
 	await process_frame
@@ -335,3 +343,4 @@ func snapshot(label):
 			detail.save_png("user://detail-"+label+".png")
 		img.resize(800,450)
 		img.save_png("user://"+label+".png")
+

@@ -3,6 +3,7 @@ extends "res://spring.gd"
 enum Phase { EXIT, ROAD, LIGHT, SPRING }
 const POST = 2680.0
 const FLOOR = 844
+const ROAD_GAPS = [Vector2(820,920), Vector2(1240,1370), Vector2(1510,1640), Vector2(1970,2120)]
 const NIGHT = Color("101010")
 const SCREEN = Rect2(0,0,1920,1080)
 const TRANSITION_TIME = 3.6
@@ -16,6 +17,7 @@ var departure_friend := 0.0
 var show_controls := true
 var lantern_ground_x := 0.0
 var lantern_placed := false
+var road_retry_x := 436.0
 var overlay := ColorRect.new()
 var shade := ShaderMaterial.new()
 
@@ -108,14 +110,37 @@ func advance_intro(dt,axis,action):
 				phase = Phase.ROAD
 				elapsed = 0
 		Phase.ROAD:
+			if dropping > 0:
+				dropping += dt
+				if dropping >= .55:
+					hero = road_retry_x
+					camera = clampf(hero-830,0,POST-1570)
+					dropping = 0
+					altitude = 0
+					lift = 0
+					windup = 0
+					jump_buffer = 0
+					landing = 0
+				queue_redraw()
+				return
 			advance_jump(dt)
 			speed = move_toward(speed,axis*305,dt*1900)
 			hero = clampf(hero+speed*dt,355,POST-42 if met else POST-110)
+			for gap in ROAD_GAPS:
+				if hero > gap.x and hero < gap.y and altitude == 0:
+					dropping = .001
+					speed = 0
+					windup = 0
+					jump_buffer = 0
+					chime(130)
+					break
+				if hero >= gap.y+35 and altitude == 0:
+					road_retry_x = maxf(road_retry_x,gap.y+35)
 			if hero>565 or elapsed>4:
 				show_controls = false
 			if axis != 0:
 				face = signf(axis)
-			if pressed and altitude==0 and windup==0:
+			if pressed and altitude==0 and windup==0 and dropping==0:
 				if not met and hero>=POST-165:
 					met = true
 					chime(523)
@@ -197,11 +222,12 @@ func road(light,lit):
 		for j in 5:
 			var base = Vector2(u,700-j*40)
 			line(base,base+Vector2(98 if j%2 else -88,-96),5,NIGHT)
-	draw_rect(Rect2(0,FLOOR,1920,240),Color("383838"))
-	draw_line(Vector2(0,FLOOR),Vector2(1920,FLOOR),Color.GRAY,3)
-	for i in 36:
-		var u = i*95-camera
-		draw_line(Vector2(u,FLOOR),Vector2(u*1.2-180,1050),NIGHT,2)
+	draw_rect(Rect2(0,FLOOR,1920,240),Color.BLACK)
+	var start = -1920.0
+	for gap in ROAD_GAPS:
+		draw_road_platform(start,gap.x)
+		start = gap.y
+	draw_road_platform(start,POST+1920)
 	var door = 206-camera
 	draw_rect(Rect2(door-44,675,120,169),NIGHT)
 	draw_rect(Rect2(door-39,680,110,164),Color("555555"))
@@ -245,3 +271,15 @@ func road(light,lit):
 		var label_y = FLOOR-153-altitude*ACTOR_SCALE
 		halo(x,label_y-9,370,72,Color(0,0,0,.85))
 		caption(msg,x,label_y,27,Color.WHITE)
+
+func draw_road_platform(start:float,end:float):
+	var left = start-camera
+	var right = end-camera
+	draw_rect(Rect2(left,FLOOR,right-left,240),Color("242424"))
+	draw_rect(Rect2(left,FLOOR,right-left,13),Color("454545"))
+	draw_line(Vector2(left,FLOOR),Vector2(right,FLOOR),Color("929292"),3,true)
+	draw_line(Vector2(left,FLOOR),Vector2(left,FLOOR+240),Color("555555"),3,true)
+	draw_line(Vector2(right,FLOOR),Vector2(right,FLOOR+240),Color("555555"),3,true)
+	for i in range(ceili(start/95),floori(end/95)+1):
+		var u = i*95-camera
+		draw_line(Vector2(u,FLOOR+15),Vector2(u,FLOOR+44),NIGHT,2)
