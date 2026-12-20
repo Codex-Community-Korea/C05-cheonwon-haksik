@@ -2,16 +2,16 @@
 
 importer="texture"
 type="CompressedTexture2D"
-uid="uid://dylgigi8e6n5l"
-path="res://.godot/imported/KakaoTalk_20261220_121000703.png-3a7e5b2d5dc20d1d5cf2553583fe5c64.ctex"
+uid="uid://cx18eog32jaq0"
+path="res://.godot/imported/epilouge-12.png-58dc8c33488eeb07ae5cf1a786f4f5a7.ctex"
 metadata={
 "vram_texture": false
 }
 
 [deps]
 
-source_file="res://prologue/KakaoTalk_20261220_121000703.png"
-dest_files=["res://.godot/imported/KakaoTalk_20261220_121000703.png-3a7e5b2d5dc20d1d5cf2553583fe5c64.ctex"]
+source_file="res://epilouge/epilouge-12.png"
+dest_files=["res://.godot/imported/epilouge-12.png-58dc8c33488eeb07ae5cf1a786f4f5a7.ctex"]
 
 [params]
 

@@ -20,6 +20,10 @@ const DOOR_STOP = ROOM_EXIT - 165.0
 const DOOR_HALF_WIDTH = 43.0
 const DOOR_CONTACT = ROOM_EXIT - DOOR_HALF_WIDTH - 12.0
 const FINAL_LAMP = DOOR_STOP - 155.0
+const LAMP_ON = 1.65
+const BLOOM_START = 2.15
+const BLOOM_END = 8.65
+const ENDING_CUT = BLOOM_END + .55
 var ending_time := -1.0
 var door_time := -1.0
 var door_friend_start := 0.0
@@ -87,9 +91,9 @@ void fragment(){
 	float lamp_light = exp(-lamp_distance*lamp_distance/135000.)*lamp_power;
 	COLOR = vec4(vec3(clamp(grey*max(illumination,lamp_light)+lamp_light*.12,0.,1.)*(1.-dim)),1.);
 	if(whiteout >= 0.){
-		float radius = mix(-180.,2250.,whiteout);
-		float light = 1.-smoothstep(radius-160.,radius+180.,lamp_distance);
-		COLOR = vec4(mix(c,vec3(1.),light),1.);
+		float radius = mix(-530.,2360.,whiteout);
+		float light = 1.-smoothstep(radius-530.,radius+530.,lamp_distance);
+		COLOR = vec4(mix(c,vec3(.77,.76,.74),light),1.);
 	}else if(reveal >= 0.){
 		float d = length((UV-bulb)*vec2(1920.,1080.));
 		float front = mix(-100.,2350.,reveal);
@@ -244,7 +248,7 @@ func advance_door(dt):
 	var walk = clampf((door_time-.35)/2.25,0,1)
 	friend_x = lerpf(door_friend_start,ROOM_EXIT,smoothstep(0,1,walk))
 	var previous_depth = door_depth
-	door_depth = smoothstep(2.12,3.22,door_time)
+	door_depth = smoothstep(2.05,4.15,door_time)
 	var distance = absf(friend_x-old)+55*(door_depth-previous_depth)
 	friend_stride += distance*.045
 	friend_motion = move_toward(friend_motion,1 if distance>.01 else 0,dt*9)
@@ -258,8 +262,10 @@ func advance_room(dt,axis,action):
 		return
 	var pressed = action and not held
 	held = action
-	if phase == Phase.LIBRARY and library_step(dt,pressed):
-		camera = lerpf(camera,clampf(hero-740,0,room_width()-1920),1-exp(-dt*5))
+	if phase == Phase.LIBRARY and library_step(dt,pressed,axis):
+		if flight >= 0:
+			var center = (CHASMS[flight].x+CHASMS[flight].y)*.5
+			camera = lerpf(camera,center-995,1-exp(-dt*4))
 		return
 	var before = hero
 	advance_jump(dt)
@@ -407,36 +413,38 @@ func advance_intro(dt,axis,action):
 func advance_ending(dt):
 	var previous = ending_time
 	ending_time += dt
+	if previous < ENDING_CUT and ending_time >= ENDING_CUT:
+		get_tree().change_scene_to_file("res://epilouge/ending.tscn")
+		return
 	advance_jump(dt)
 	motion.advance(dt,0,0,false,altitude>0)
-	if previous < .55 and ending_time >= .55:
+	if previous < LAMP_ON and ending_time >= LAMP_ON:
 		arrive(FINAL_LAMP)
-	if ending_time >= .55:
+	if ending_time >= LAMP_ON:
 		warmth = minf(1,warmth+dt)
 		overlay.visible = true
 		shade.set_shader_parameter("bulb",Vector2(FINAL_LAMP-camera,MIRROR_Y)/SCREEN.size)
-		shade.set_shader_parameter("whiteout",smoothstep(.85,3.85,ending_time))
+		shade.set_shader_parameter("whiteout",smoothstep(BLOOM_START,BLOOM_END,ending_time))
 
 func draw_dining_door():
 	var x = ROOM_EXIT-camera
 	if x > SCREEN.size.x+480:
 		return
 	var door = Rect2(x-DOOR_HALF_WIDTH,GROUND-150,DOOR_HALF_WIDTH*2,150)
-	if ending_time >= 0:
-		draw_rect(door,Color.BLACK)
-		return
+	var dim = smoothstep(0,1.6,ending_time)
+	var threshold = smoothstep(.35,1.85,ending_time)
 	var distance = ROOM_EXIT-hero
 	var light = 1.-smoothstep(450,1300,distance)
 	var reveal = 1.-smoothstep(235,940,distance)
-	var glow = light*(.69+.035*sin(clock*2))
+	var glow = light*(.69+.035*sin(clock*2))*(1.-threshold)
 	var gold = Color(1,.80,.59,.32*glow)
 	halo(x,GROUND,450,90,gold)
 	halo(x,GROUND-65,405,365,Color(1,.74,.53,.23*glow))
 	var spill = PackedVector2Array([Vector2(door.position.x,GROUND),door.end,
 		Vector2(x+95,GROUND+150),Vector2(x-155,GROUND+150)])
 	draw_polygon(spill,PackedColorArray([gold,gold,Color(gold,0),Color(gold,0)]))
-	var top = Color(.78,.67,.62,.90*reveal)
-	var bottom = Color(.95,.84,.68,.96*reveal)
+	var top = Color(.78,.67,.62,.90*reveal).lerp(Color("111526"),dim)
+	var bottom = Color(.95,.84,.68,.96*reveal).lerp(Color("44384b"),threshold)
 	draw_polygon(PackedVector2Array([door.position,Vector2(door.end.x,door.position.y),
 		door.end,Vector2(door.position.x,GROUND)]),PackedColorArray([top,top,bottom,bottom]))
 	halo(x,GROUND-60,230,265,Color(1,.88,.68,.18*glow))
@@ -450,7 +458,7 @@ func _draw():
 		var scroll = clampf(2*camera/(room_width()-1920)-1,-1,1)
 		draw_vista(phase-Phase.LIBRARY,scroll,clock)
 		if phase == Phase.CITY:
-			lamp(FINAL_LAMP,ending_time >= .55)
+			lamp(FINAL_LAMP,ending_time >= LAMP_ON)
 			draw_dining_door()
 		else:
 			if phase == Phase.LIBRARY:
@@ -459,6 +467,9 @@ func _draw():
 		lamp(START_LAMP,blink < .2 or blink > .4)
 		if door_depth < 1:
 			draw_friend(door_depth,false)
+			if door_depth > 0:
+				var veil = sin(door_depth*PI)
+				halo(ROOM_EXIT-camera,GROUND-48,132,189,Color(1,.86,.65,.38*veil))
 		draw_hero()
 		return
 	if phase==Phase.SPRING:
