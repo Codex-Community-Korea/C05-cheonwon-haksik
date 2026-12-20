@@ -85,3 +85,21 @@ anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
 mouse_filter = 2
+
+[node name="SpaceHint" type="Label" parent="."]
+layout_mode = 1
+anchors_preset = 7
+anchor_left = 0.5
+anchor_top = 1.0
+anchor_right = 0.5
+anchor_bottom = 1.0
+offset_left = -65.0
+offset_top = -84.0
+offset_right = 65.0
+offset_bottom = -42.0
+theme_override_colors/font_color = Color(0.93, 0.95, 1, 0.8)
+theme_override_colors/font_shadow_color = Color(0, 0, 0, 0.7)
+theme_override_font_sizes/font_size = 24
+text = "Space"
+horizontal_alignment = 1
+vertical_alignment = 1

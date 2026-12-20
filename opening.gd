@@ -1,6 +1,6 @@
 extends "res://spring.gd"
 
-enum Phase { EXIT, ROAD, LIGHT, SPRING }
+enum Phase { EXIT, ROAD, LIGHT, SPRING, LIBRARY }
 const POST = 2680.0
 const FLOOR = 844
 const ROAD_GAPS = [
@@ -13,6 +13,8 @@ const NIGHT = Color("101010")
 const SCREEN = Rect2(0,0,1920,1080)
 const TRANSITION_TIME = 3.6
 const SPRING_REVEAL_TIME = 4.2
+const LIBRARY_LENGTH = 3100.0
+var passage_time := 0.0
 var phase := Phase.EXIT
 var elapsed := 0.0
 var fade := 0.0
@@ -27,6 +29,8 @@ var overlay := ColorRect.new()
 var shade := ShaderMaterial.new()
 
 func surface_y(wx:float) -> float:
+	if phase == Phase.LIBRARY:
+		return GROUND
 	if phase != Phase.SPRING:
 		for i in ROAD_GAPS.size():
 			if wx <= ROAD_GAPS[i].x:
@@ -78,32 +82,133 @@ void fragment(){
 	add_child(overlay)
 
 func _unhandled_key_input(event):
-	if (phase == Phase.SPRING and fade == 0) or (event is InputEventKey and event.keycode == KEY_F11):
+	if event.keycode == KEY_P and event.pressed and not event.echo:
+		get_viewport().set_input_as_handled()
+		skip_stage()
+		return
+	if (phase == Phase.SPRING and fade == 0 and not done) or (event is InputEventKey and event.keycode == KEY_F11):
 		super(event)
-	elif phase == Phase.ROAD and event is InputEventKey and event.pressed and not event.echo:
-		if event.keycode in [KEY_UP,KEY_SPACE]:
+	elif phase in [Phase.ROAD, Phase.LIBRARY] and fade == 0 and event is InputEventKey and event.pressed and not event.echo:
+		if event.keycode == KEY_DOWN:
+			begin_slide()
+		elif event.keycode in [KEY_UP,KEY_SPACE]:
 			jump_buffer = .13
 
+func start_road():
+	phase = Phase.ROAD
+	hero = 436
+	elapsed = 0
+	queue_redraw()
+
+func skip_stage():
+	if phase == Phase.LIBRARY and fade == 0:
+		return
+	# Finish an incoming reveal at its own destination.
+	var to_library = phase == Phase.LIBRARY or (phase == Phase.SPRING and fade == 0)
+	phase = Phase.LIBRARY if to_library else Phase.SPRING
+	preview = -1
+	met = true
+	saved = false
+	done = false
+	carrying_lantern = false
+	lantern_lower = 0
+	reset_checkpoint()
+	blink = 0
+	fade = 0
+	overlay.visible = false
+	passage_time = 0
+	warmth = 1
+	resting_at = START_LAMP
+	hero = START_HERO
+	friend_x = hero - FOLLOW_GAP
+	held = Input.is_key_pressed(KEY_E)
+	queue_redraw()
+
 func _physics_process(dt):
+	if phase == Phase.LIBRARY:
+		clock += dt
+		if fade > 0:
+			advance_reveal(dt)
+		else:
+			advance_library(dt,Input.get_axis("ui_left","ui_right"))
+		queue_redraw()
+		return
+	if phase == Phase.SPRING and done:
+		advance_passage(dt)
+		return
 	if phase == Phase.SPRING:
 		if fade>0:
-			fade = maxf(0,fade-dt/SPRING_REVEAL_TIME)
+			advance_reveal(dt)
 			var before = hero
-			hero = 212-(POST-departure_hero)
+			hero = START_HERO
 			var old_friend = friend_x
 			friend_x = move_toward(friend_x,hero-FOLLOW_GAP,dt*220)
 			friend_stride += absf(friend_x-old_friend)*.045
 			friend_motion = move_toward(friend_motion,1 if absf(friend_x-old_friend)>.01 else 0,dt*8)
 			motion.advance(dt,absf(hero-before),absf(hero-before)/dt,false,false)
 			clock += dt
-			overlay.visible = fade>0
-			shade.set_shader_parameter("reveal",smoothstep(0,1,1-fade))
-			shade.set_shader_parameter("dissolve",smoothstep(0,.32,1-fade))
 			queue_redraw()
 			return
 		super(dt)
 		return
 	advance_intro(dt,Input.get_axis("ui_left","ui_right"),Input.is_key_pressed(KEY_E))
+
+func advance_reveal(dt):
+	fade = maxf(0,fade-dt/SPRING_REVEAL_TIME)
+	overlay.visible = fade>0
+	shade.set_shader_parameter("reveal",smoothstep(0,1,1-fade))
+	shade.set_shader_parameter("dissolve",smoothstep(0,.32,1-fade))
+
+func advance_passage(dt):
+	if passage_time == 0:
+		departure_camera = camera
+		departure_hero = hero
+		departure_friend = friend_x
+		slide_left = 0
+		speed = 0
+		face = 1
+	if passage_time >= TRANSITION_TIME:
+		if DisplayServer.get_name() != "headless":
+			shade.set_shader_parameter("previous_scene",ImageTexture.create_from_image(get_viewport().get_texture().get_image()))
+		phase = Phase.LIBRARY
+		hero -= camera
+		friend_x -= camera
+		camera = 0
+		done = false
+		resting_at = START_LAMP
+		fade = 1
+		overlay.visible = true
+		shade.set_shader_parameter("reveal",0.0)
+		shade.set_shader_parameter("dissolve",0.0)
+		shade.set_shader_parameter("bulb",Vector2(START_LAMP,MIRROR_Y)/SCREEN.size)
+	else:
+		passage_time += dt
+		clock += dt
+		warmth = minf(1,warmth+dt*.85)
+		landing = maxf(0,landing-dt)
+		motion.advance(dt,0,0,false,false)
+		friend_motion = move_toward(friend_motion,0,dt*8)
+		var slide = smoothstep(.75,TRANSITION_TIME,passage_time)
+		camera = lerpf(departure_camera,END+75-START_LAMP,slide)
+		hero = lerpf(departure_hero,END+75-START_OFFSET,slide)
+		friend_x = lerpf(departure_friend,END+75-START_OFFSET-FOLLOW_GAP,slide)
+	queue_redraw()
+
+func advance_library(dt,axis):
+	var before = hero
+	advance_jump(dt)
+	move_runner(dt,axis,300,2200,false)
+	hero = clampf(hero+speed*dt,90,LIBRARY_LENGTH-100)
+	motion.advance(dt,absf(hero-before),speed,false,altitude>0)
+	var old = friend_x
+	var gap = hero-friend_x
+	if absf(gap)>FOLLOW_GAP and gap*(hero-before)>0:
+		friend_x = move_toward(friend_x,hero-signf(gap)*FOLLOW_GAP,dt*380)
+	if absf(gap)>12:
+		friend_face = signf(gap)
+	friend_stride += absf(friend_x-old)*.045
+	friend_motion = move_toward(friend_motion,1 if old!=friend_x else 0,dt*9)
+	camera = lerpf(camera,clampf(hero-740,0,LIBRARY_LENGTH-1920),1-exp(-dt*5))
 
 func advance_intro(dt,axis,action):
 	var pressed = action and not held
@@ -115,8 +220,7 @@ func advance_intro(dt,axis,action):
 		Phase.EXIT:
 			hero = 240+196*smoothstep(.45,2.1,elapsed)
 			if elapsed>=2.65:
-				phase = Phase.ROAD
-				elapsed = 0
+				start_road()
 		Phase.ROAD:
 			blink = maxf(0,blink-dt)
 			if dropping > 0:
@@ -135,14 +239,15 @@ func advance_intro(dt,axis,action):
 				return
 			gap_level = surface_y(hero)
 			advance_jump(dt)
-			speed = move_toward(speed,axis*305,dt*1900)
-			hero = clampf(hero+speed*dt,355,POST-42 if met else POST-110)
+			move_runner(dt,axis,305,1900,action)
+			hero = clampf(hero+speed*dt,355,POST-START_OFFSET if met else POST-110)
 			if surface_y(hero) < gap_level-altitude*ACTOR_SCALE:
 				hero = before
 				speed = 0
 			follow_slope(before)
 			for gap in ROAD_GAPS:
 				if hero > gap.x and hero < gap.y and altitude == 0:
+					slide_left = 0
 					dropping = .001
 					speed = 0
 					windup = 0
@@ -153,8 +258,6 @@ func advance_intro(dt,axis,action):
 					road_retry_x = maxf(road_retry_x,gap.y+35)
 			if hero>565 or elapsed>4:
 				show_controls = false
-			if axis != 0:
-				face = signf(axis)
 			if pressed and altitude==0 and windup==0 and dropping==0:
 				if not met and hero>=POST-165:
 					met = true
@@ -176,8 +279,9 @@ func advance_intro(dt,axis,action):
 			if elapsed>=1.25:
 				lantern_released = true
 			var slide = smoothstep(.65,TRANSITION_TIME-.45,elapsed)
-			camera = lerpf(departure_camera,POST-212,slide)
-			friend_x = lerpf(departure_friend,departure_hero-FOLLOW_GAP,slide)
+			camera = lerpf(departure_camera,POST-START_LAMP,slide)
+			hero = lerpf(departure_hero,POST-START_OFFSET,slide)
+			friend_x = lerpf(departure_friend,POST-START_OFFSET-FOLLOW_GAP,slide)
 			if elapsed>=TRANSITION_TIME:
 				if DisplayServer.get_name() != "headless":
 					shade.set_shader_parameter("previous_scene",ImageTexture.create_from_image(get_viewport().get_texture().get_image()))
@@ -185,14 +289,14 @@ func advance_intro(dt,axis,action):
 				carrying_lantern = false
 				lantern_lower = 0
 				reset_checkpoint()
-				hero = 212-(POST-departure_hero)
+				hero = START_HERO
 				camera = 0
 				friend_x = hero-FOLLOW_GAP
 				blink = 0
 				fade = 1
 				shade.set_shader_parameter("reveal",0.0)
 				shade.set_shader_parameter("dissolve",0.0)
-				shade.set_shader_parameter("bulb",Vector2(212,MIRROR_Y)/SCREEN.size)
+				shade.set_shader_parameter("bulb",Vector2(START_LAMP,MIRROR_Y)/SCREEN.size)
 				queue_redraw()
 				return
 	if met and phase != Phase.LIGHT:
@@ -208,6 +312,12 @@ func advance_intro(dt,axis,action):
 	queue_redraw()
 
 func _draw():
+	if phase == Phase.LIBRARY:
+		draw_vista(0,2*camera/(LIBRARY_LENGTH-1920)-1,clock)
+		lamp(START_LAMP,true)
+		draw_friend()
+		draw_hero()
+		return
 	if phase==Phase.SPRING:
 		super()
 		return

@@ -23,6 +23,9 @@ const LAMP_X = 3310.0
 const ACTOR_SCALE = .59
 const PROP_SCALE = .62
 const FOLLOW_GAP = 91.0
+const START_LAMP = 212.0
+const START_OFFSET = 42.0
+const START_HERO = START_LAMP - START_OFFSET
 const BOTTLE_STOP = 83*ACTOR_SCALE+13*PROP_SCALE
 const BOX_STOP = 81*ACTOR_SCALE+70*PROP_SCALE
 const GAP_RADIUS = 61*PROP_SCALE
@@ -195,6 +198,33 @@ const UPPER_RECT = Rect2(1024,76,236,590)
 const LOWER_RECT = Rect2(1650,160,198,515)
 const Motion = preload("res://motion.gd")
 var motion = Motion.new()
+const SLIDE_DURATION = 0.76
+var slide_left := 0.0
+var slide_direction := 1.0
+
+func begin_slide():
+	if slide_left > 0 or absf(speed) < 210 or altitude > 0 or windup > 0:
+		return
+	if push or held or dropping > 0 or swinging or done or on_rope(hero):
+		return
+	slide_direction = signf(speed)
+	slide_left = SLIDE_DURATION
+
+func slide_weight() -> float:
+	return smoothstep(0,.24,slide_left)*smoothstep(0,.18,SLIDE_DURATION-slide_left)
+
+func move_runner(dt:float, axis:float, target:float, acceleration:float, action:bool):
+	if action or altitude > 0 or windup > 0 or on_rope(hero):
+		slide_left = 0
+	slide_left = maxf(0,slide_left-dt)
+	if slide_left > .18:
+		face = slide_direction
+		speed = slide_direction*lerpf(205,415,smoothstep(.18,SLIDE_DURATION,slide_left))
+	else:
+		speed = move_toward(speed,axis*target,dt*acceleration)
+		if axis != 0 and slide_left == 0:
+			face = signf(axis)
+
 var actor := Sprite2D.new()
 var key_white := ShaderMaterial.new()
 
@@ -273,6 +303,8 @@ func _unhandled_key_input(event):
 				swing_passed = hero >= SWING_GAP.y
 			else:
 				jump_buffer = .13
+		elif event.keycode == KEY_DOWN and preview < 0:
+			begin_slide()
 		elif event.keycode == KEY_R and preview < 0:
 			if done:
 				get_tree().reload_current_scene()
@@ -283,6 +315,7 @@ func _unhandled_key_input(event):
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 func reset_checkpoint():
+	slide_left = 0
 	dropping = 0
 	upper_step = -1
 	box_dropped = false
@@ -315,7 +348,7 @@ func reset_checkpoint():
 	unlocked = false
 	door_lift = 0
 	miss = 0
-	hero = 212 if met else 340
+	hero = START_LAMP if met else 340
 	friend_x = hero-FOLLOW_GAP if met else 870
 	bottle = 1640
 	box = BOX_START
@@ -448,7 +481,7 @@ func crossing(dt,action,pressed):
 		door_lift = minf(1,door_lift+dt*1.7)
 		if door_lift < 1:
 			hero = minf(hero,LOCK-85)
-		if swing_passed and friend_crossed and hero >= END and altitude == 0 and windup == 0:
+		if swing_passed and friend_crossed and hero >= END-45 and action and pressed:
 			done = true
 			arrive(END+75)
 
@@ -490,7 +523,7 @@ func step(dt:float,axis:float,action:bool,walking:=false):
 		swing_angle = -.82*cos(swing_phase)
 		hero = swing_grip().x
 		altitude = (GROUND-swing_grip().y-72)/ACTOR_SCALE
-		camera = lerpf(camera,clampf(hero-645,0,END-885),1-exp(-dt*5))
+		camera = lerpf(camera,clampf(hero-645,0,END-1510),1-exp(-dt*5))
 		queue_redraw()
 		return
 	if dropping > 0:
@@ -512,9 +545,7 @@ func step(dt:float,axis:float,action:bool,walking:=false):
 	pulling_box = false
 	if not done:
 		var prev = hero
-		speed = move_toward(speed,axis*(136 if walking else 350),dt*(2600 if grounded else 1550))
-		if axis != 0:
-			face = signf(axis)
+		move_runner(dt,axis,136 if walking else 350,2600 if grounded else 1550,action)
 		hero = maxf(110,hero+dt*speed)
 		follow_slope(prev)
 		if not filled and hero >= bottle-BOTTLE_STOP:
@@ -601,6 +632,8 @@ func step(dt:float,axis:float,action:bool,walking:=false):
 					else:
 						balance_time = 0
 					crossing(dt,action and grounded,pressed)
+		if dropping > 0 or swinging or speed == 0:
+			slide_left = 0
 		var distance = absf(hero-prev)
 		motion.advance(dt,-distance if pulling_box else distance,speed,push,altitude>0)
 		var old_friend = friend_x
@@ -624,7 +657,7 @@ func step(dt:float,axis:float,action:bool,walking:=false):
 	else:
 		motion.advance(dt,0,0,false,false)
 	effort = move_toward(effort,1 if push else 0,dt*7)
-	camera = lerpf(camera,clampf(hero-645,0,END-885),1-exp(-dt*5))
+	camera = lerpf(camera,clampf(hero-645,0,END-1510),1-exp(-dt*5))
 	queue_redraw()
 
 func halo(x,y,w,h,color):
@@ -672,6 +705,9 @@ func draw_hero():
 	actor.texture = HERO_IDLE
 	var root = Transform2D(sin(clock*18)*.14*(balance_time/BALANCE_LIMIT),scale_xy,0,origin)
 	draw_set_transform_matrix(root)
+	var slide = slide_weight()
+	if slide > 0:
+		motion.slide_pose(p,slide,slide_left)
 	var hip = p[0]
 	if carrying_lantern:
 		hip.y += 49*lantern_lower
@@ -680,9 +716,10 @@ func draw_hero():
 			p[leg].y += 12*lantern_lower
 	var brace = smoothstep(0,1,effort)
 	var tilt = clampf((p[7].x-hip.x)*.006,-.1,.18)+brace*(-.32 if pulling_box else .14)
+	tilt = lerpf(tilt,-.58 + .86*(1.-smoothstep(.08,.33,slide_left)),slide)
 	var neck = hip+Vector2(0,-57).rotated(tilt)
 	var jump = 1.0 if pose_altitude>0 or windup>0 else landing/.32
-	var pocket = (1-motion.weight)*(1-brace)*(1-jump)
+	var pocket = (1.-slide)*(1-motion.weight)*(1-brace)*(1-jump)
 	for leg in [1,4]:
 		var shade = Color("141417") if leg==1 else Color("29282b")
 		var ankle = p[leg+1]
@@ -710,10 +747,25 @@ func draw_hero():
 		else:
 			elbow = elbow.lerp(Vector2(reach*.64,hip.y-26 if arm==8 else hip.y-19),brace)
 			wrist = wrist.lerp(Vector2(reach,-99 if arm==8 else -91),brace)
-		if carrying_lantern and front and not lantern_released:
+		var holding = carrying_lantern and front and not lantern_released
+		if holding:
 			var sway = sin(clock*6)*motion.weight*3
 			elbow = shoulder+Vector2(4+sway,29)
 			wrist = elbow+Vector2(9+sway,27)
+		if slide > 0:
+			# Rotate each sleeve around its joint so the arm keeps its length.
+			var upper = elbow-shoulder
+			var lower = wrist-elbow
+			var support = front and not holding
+			var upper_angle = 2.32 if support else .48
+			var lower_angle = 2.06 if support else -.16
+			var recovery = 1.-smoothstep(.10,.34,slide_left)
+			if support:
+				upper_angle -= .48*recovery
+				lower_angle -= .62*recovery
+			elbow = shoulder+Vector2.from_angle(lerp_angle(upper.angle(),upper_angle,slide))*lerpf(upper.length(),29,slide)
+			wrist = elbow+Vector2.from_angle(lerp_angle(lower.angle(),lower_angle,slide))*lerpf(lower.length(),27,slide)
+		if holding:
 			if lantern_lower > 0:
 				var grip = braced_arm(shoulder,Vector2(37,-44),35.0,33.0)
 				elbow = elbow.lerp(grip[0],lantern_lower)
@@ -723,13 +775,18 @@ func draw_hero():
 		else:
 			sleeve(root,shoulder,elbow,wrist,front,pocket)
 		if not front:
-			garment(root,hip,tilt,Rect2(-21,-63,42,69),BODY_RECT)
+			garment(root,hip,tilt+.06*slide*sin(slide_left*11),Rect2(-21,-63,42,69),BODY_RECT)
 	draw_set_transform(Vector2.ZERO)
 	actor.region_rect = Rect2(508,218,248,212)
 	actor.offset = Vector2(-99,-210)
 	actor.scale = scale_xy*.19
 	actor.position = origin+(neck+Vector2(0,2))*scale_xy
-	actor.rotation = face*(tilt*.45+sin(motion.phase*TAU*2)*.024*motion.weight)
+	if slide > 0:
+		for i in 12:
+			var age = fposmod((SLIDE_DURATION-slide_left)*2.8+i*.37,1.)
+			var offset = Vector2(-face*(9+age*(32+i*3)), -3-sin(age*PI)*(4+i))
+			draw_circle(origin+offset,1+i%3,Color(.88,.86,.8,slide*(1-age)*.42))
+	actor.rotation = face*(slide*.09*sin(slide_left*10)+tilt*.45+sin(motion.phase*TAU*2)*.024*motion.weight)
 
 const FRIEND = preload("res://assets/characters/friend.png")
 const FRIEND_ANCHORS = [221,571,923,215,580,928]
@@ -1175,29 +1232,32 @@ func draw_mist():
 			var height = 340 - layer * 110 + 55 * sin(phase + clock * .21)
 			var opacity = .09 + .027 * cos(phase + clock * .24)
 			halo(x,y,width,height,Color(.72,.81,.83,opacity))
-func draw_vista():
-	var width = [2112,2448,2352][preview]
-	var left = (1920-width)*(.5+pan*.5)
-	var tint = [Color("39516b"),Color("754932"),Color("494361")][preview]
-	draw_texture_rect(VISTAS[preview],Rect2(left,0,width,width*809.0/1942),false,Color("dcdbe2"))
+func draw_vista(scene_index:int, scroll:float, time:float):
+	var width = [2112,2448,2352][scene_index]
+	var left = (1920-width)*(.5+scroll*.5)
+	var tint = [Color("39516b"),Color("754932"),Color("494361")][scene_index]
+	draw_texture_rect(VISTAS[scene_index],Rect2(left,0,width,width*809.0/1942),false,Color("dcdbe2"))
 	draw_rect(Rect2(0,GROUND,1920,240),tint.darkened(.42))
-	halo(960-pan*310,GROUND,3100,230,tint.lightened(.35)*Color(1,1,1,.45))
-	halo(970+sin(preview_time*.19)*145-pan*210,710,2140,310,Color(1,.95,.94,.15))
+	halo(960-scroll*310,GROUND,3100,230,tint.lightened(.35)*Color(1,1,1,.45))
+	halo(970+sin(time*.19)*145-scroll*210,710,2140,310,Color(1,.95,.94,.15))
 	for i in 68:
 		var depth = i%4
-		var x = fposmod(i*357.1-pan*(200+depth*95)+sin(i+preview_time*.44)*50,2040)-60
-		var y = fposmod(i*93.7+preview_time*(14+depth*8),940)-45
-		var color = Color("ffda87") if preview == 1 else Color("fff9ed")
-		color.a = .48+.29*sin(i+preview_time*.7)
+		var x = fposmod(i*357.1-scroll*(200+depth*95)+sin(i+time*.44)*50,2040)-60
+		var y = fposmod(i*93.7+time*(14+depth*8),940)-45
+		var color = Color("ffda87") if scene_index == 1 else Color("fff9ed")
+		color.a = .48+.29*sin(i+time*.7)
 		if depth == 3:
 			halo(x,y,36,36,color*Color(1,1,1,.38))
 		draw_circle(Vector2(x,y),1+depth*.8,color)
-	caption("←  →   둘러보기       2  3  4   배경 전환       1   게임 복귀",960,1022,23,Color("d8d6df"))
+	if scene_index == 0:
+		draw_rect(Rect2(0,0,1920,1080),Color(.025,.055,.12,.51))
+	if preview >= 0:
+		caption("←  →   둘러보기       2  3  4   배경 전환       1   게임 복귀",960,1022,23,Color("d8d6df"))
 
 func _draw():
 	if preview >= 0:
 		actor.visible = false
-		draw_vista()
+		draw_vista(preview,pan,preview_time)
 		return
 	draw_texture_rect(SKY,Rect2(-124-minf(camera*.08,506),-5,2550,1080),false,Color("d8d9e1"))
 	halo(840+sin(clock*.18)*180,695,2330,360,Color(1,.98,.91,.49))
@@ -1225,7 +1285,7 @@ func _draw():
 	halo(hero-camera,surface_y(hero)-110,610,440,Color(.72,.85,.75,.21))
 	puzzle()
 	draw_crossing()
-	lamp(212,saved or blink<.32)
+	lamp(START_LAMP,saved or blink<.32)
 	mirror_puzzle()
 	checkpoint_lantern(LAMP_X,saved and blink<.32)
 	lamp(END+75,done)
@@ -1250,56 +1310,10 @@ func _draw():
 			draw_circle(Vector2(x,y),1+k,Color(1,.99,.87,.59+.32*sin(clock+i)))
 	halo(960,1110,2700,470,Color(.02,.06,.09,.8))
 	var msg = ""
-	if filled and fall == 1:
-		if reflected:
-			msg = "→    열린 문을 지나 가로등으로"
-		elif sensor_charge > 0:
-			msg = "빛을 유지해 센서 채우기"
-	if saved:
-		if hero < 3510:
-			msg = "→    공중 데크로 올라가기"
-		elif hero < HURDLES[0]+42:
-			msg = "Space / ↑    달리면서 나뭇가지 넘기"
-		elif bridge < 1:
-			if hero < BRIDGE-210:
-				msg = "→    다리 앞 손잡이로"
-		elif hero < PITS[0].y:
-			msg = "Space   구덩이 앞에서 점프"
-		elif not unlocked:
-			msg = ""
-		elif hero < PITS[1].y:
-			msg = "→ + Space   구덩이를 넘고 바로 나뭇가지!"
-		else:
-			msg = "Space   마지막 나뭇가지 넘기" if hero < HURDLES[1]+42 else "→    마지막 가로등으로"
-	if hero >= RAMP_START:
-		msg = "Space   언덕 끝에서 건너뛰기" if hero < SKY_GAP.y else "→    내리막을 따라 가로등으로"
-	if hero >= SPIKES.x-145 and hero <= SPIKES.y:
-		msg = "Space   스파이크 뛰어넘기"
 	if on_rope(hero):
-		msg = "추가 올라가는 순간 통과!" if absf(hero-ROPE_GATE_STOP) < 12 else "외줄에서는 계속 움직이기"
 		var remaining = clampf(1-balance_time/BALANCE_LIMIT,0,1)
 		draw_rect(Rect2(865,989,190,5),Color("172526"))
 		draw_rect(Rect2(865,989,190*remaining,5),Color("dfb477"))
-	if swinging:
-		msg = "Space   반대편 발판 위에서 놓기" if hero >= SWING_GAP.y else "← / →   스윙하며 반대편 발판까지"
-	elif hero >= SWING_GRAB_START and hero <= SWING_GAP.x:
-		msg = ""
-	if swing_passed and hero >= SWING_GAP.y:
-		if hero < HURDLES[2]+42:
-			msg = "Space   쓰러진 나뭇가지 넘기"
-		elif hero < LAST_PIT.y:
-			msg = "Space   구덩이 건너기"
-		elif lower_gate_open < 1:
-			if box_dropped:
-				msg = "→    아래 통로가 열리는 중"
-			elif upper_step == UPPER_STEPS.size()-1:
-				msg = ""
-			else:
-				msg = "Space   공중 발판을 차례로 올라가기"
-		elif hero < HURDLES[3]+42:
-			msg = "Space   마지막 나뭇가지 넘기"
-		else:
-			msg = "→    마지막 가로등으로"
 	if hero >= END and not friend_crossed:
 		msg = "친구가 건너오는 중"
 	if dropping > 0:

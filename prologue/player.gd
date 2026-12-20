@@ -25,6 +25,7 @@ func _process(delta):
 	var blend = smoothstep(0.0, FADE_TIME, elapsed)
 	if index == CUTS.size():
 		$Current.modulate.a = 1.0 - blend
+		$SpaceHint.modulate.a = 1.0 - blend
 		if elapsed >= FADE_TIME:
 			get_tree().change_scene_to_packed(GAME)
 		return
@@ -36,6 +37,12 @@ func _process(delta):
 		next_cut()
 
 func _unhandled_key_input(event):
+	if event.keycode == KEY_P and event.pressed and not event.echo:
+		get_viewport().set_input_as_handled()
+		var tree = get_tree()
+		tree.scene_changed.connect(func(): tree.current_scene.start_road(), CONNECT_ONE_SHOT)
+		tree.change_scene_to_packed(GAME)
+		return
 	if event.keycode == KEY_SPACE and event.pressed and not event.echo:
 		get_viewport().set_input_as_handled()
 		requested = mini(CUTS.size(), maxi(index, requested) + 1)
