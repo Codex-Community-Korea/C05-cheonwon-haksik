@@ -51,6 +51,7 @@ var delivered := 0
 var sparks := 0.0
 
 func reset_library():
+	memory_age = -1
 	docked = false
 	flight = -1
 	paper_height = 0
@@ -130,7 +131,11 @@ func leave_sheet():
 	lift = 140
 	flight = -1
 	surf = 0
-	sparks = 1
+	if delivered == 2:
+		sparks = 0
+		release_memory(Vector2(hero-45,GROUND-paper_height),Color("badeff"))
+	else:
+		sparks = 1
 	chime(784)
 
 func touch_page(number:int):
@@ -250,6 +255,7 @@ func library_step(dt:float,steer:Vector2,pressed:bool) -> bool:
 	if dropping > 0:
 		dropping += dt
 		if dropping > .55:
+			memory_age = -1
 			dropping = 0
 			flight = -1
 			surf = 0
@@ -429,7 +435,7 @@ func draw_routes():
 		draw_sheet(center,bank,glide_velocity.length()>50)
 		draw_circle(center,5,Color("ff9275") if return_time > 0 else Color("fff4bc"))
 
-func draw_sheet(center:Vector2,angle:float,riding:bool,scale_factor:=1.0):
+func draw_sheet(center:Vector2,angle:float,riding:bool,scale_factor:=1.0,sheet_time:float = -1.0):
 	if riding:
 		for i in 14:
 			var age = fposmod(clock*1.4+i*.37,1.)
@@ -438,7 +444,8 @@ func draw_sheet(center:Vector2,angle:float,riding:bool,scale_factor:=1.0):
 	draw_set_transform(center,atan(angle),Vector2.ONE*scale_factor*PAPER_SCALE)
 	var ink = Color("202433")
 	var rim = Color("bfd6e5")
-	var curl = (9 if riding else 6)*sin(clock*4.2+angle*5.+center.y*.015)
+	var wave_time = clock if sheet_time < 0 else sheet_time
+	var curl = (9 if riding else 6)*sin(wave_time*4.2+angle*5.+center.y*.015)
 	# Sample the same wave once per vertex and submit the paper as one ribbon.
 	var top = PackedVector2Array()
 	var bottom = PackedVector2Array()
@@ -446,7 +453,7 @@ func draw_sheet(center:Vector2,angle:float,riding:bool,scale_factor:=1.0):
 	var offset = Vector2(-8,21)
 	for i in 23:
 		var x = -110+i*10
-		var y = -pow(absf(x/110.),4)*(12+curl)+sin(x*.037+clock*3)*1.6
+		var y = -pow(absf(x/110.),4)*(12+curl)+sin(x*.037+wave_time*3)*1.6
 		var a = Vector2(x,y)
 		top.append(a)
 		bottom.append(a+offset)

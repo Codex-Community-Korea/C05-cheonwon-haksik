@@ -187,6 +187,7 @@ var friend_assist := 0.0
 var friend_rig = preload("res://game/motion.gd").new()
 var effort := 0.0
 var friend_height := 0.0
+var friend_on_platform := false
 var hop_elapsed := 0.0
 var hop_duration := 0.0
 var hop_start := Vector2.ZERO
@@ -387,6 +388,7 @@ const MEADOWS = [
 var meadow_meshes: Array[ArrayMesh] = []
 
 func reset_checkpoint():
+	memory_age = -1
 	hop_duration = 0
 	slide_left = 0
 	dropping = 0
@@ -417,6 +419,7 @@ func reset_checkpoint():
 	pulling_box = false
 	motion = Motion.new()
 	friend_height = 0
+	friend_on_platform = false
 	friend_landing = 0
 	friend_face = 1
 	bridge = 0
@@ -614,6 +617,7 @@ func advance_jump(dt:float):
 			impact_x = hero
 
 func step(dt:float,axis:float,action:bool,walking:=false):
+	advance_memory(dt)
 	var pressed = action and not held
 	held = action
 	clock += dt
@@ -661,9 +665,12 @@ func step(dt:float,axis:float,action:bool,walking:=false):
 				filled = true
 				chime(392)
 		if filled:
-			fall = minf(1,fall+dt*2.4)
 			if fall < 1:
-				hero = minf(hero,GAP-BOTTLE_STOP)
+				fall = minf(1,fall+dt*2.4)
+				if fall == 1:
+					release_memory(Vector2(bottle,GROUND),Color("b5ffdf"))
+				else:
+					hero = minf(hero,GAP-BOTTLE_STOP)
 			if not reflected:
 				var close = hero >= box-BOX_STOP-24 and grounded
 				if close and action and axis != 0:
@@ -818,11 +825,65 @@ func door_arm(shoulder:Vector2,palm:Vector2,elbow:Vector2,wrist:Vector2,weight:f
 	var cuff = joint+Vector2.from_angle(b)*lerpf(elbow.distance_to(wrist),31.,weight)
 	return PackedVector2Array([joint,cuff])
 
+# One pair of lights per interaction. Keep the source fixed in world space.
+const MEMORY_FLIGHT = 1.0
+const MEMORY_STAGGER = .13
+const MEMORY_FADE = 1.05
+const MEMORY_END = MEMORY_FLIGHT+MEMORY_STAGGER+MEMORY_FADE
+var memory_age := -1.0
+var memory_source := Vector2.ZERO
+var memory_tint := Color.WHITE
+
+func release_memory(source:Vector2,tint:Color):
+	memory_source = source
+	memory_tint = tint
+	memory_age = 0
+
+func advance_memory(dt:float):
+	if memory_age >= 0 and memory_age < MEMORY_END:
+		memory_age = minf(MEMORY_END,memory_age+dt)
+
+func draw_memory(chest:Vector2):
+	if memory_age < 0 or memory_age >= MEMORY_END:
+		return
+	var source = memory_source-Vector2(camera,0)
+	var core = memory_tint.lerp(Color.WHITE,.82)
+	for i in 2:
+		var age = memory_age-i*MEMORY_STAGGER
+		if age < 0:
+			continue
+		var side = 1 if i == 0 else -1
+		if age < MEMORY_FLIGHT:
+			var t = age/MEMORY_FLIGHT
+			var start_handle = source+Vector2(side*142,-128)
+			var end_handle = chest+Vector2(side*82,-86 if i == 0 else 28)
+			# Taper the curved trail behind each round light.
+			var last = source
+			for j in 13:
+				var weight = j/12.0
+				var u = maxf(0,t-.34*(1-weight))
+				var pos = source.bezier_interpolate(start_handle,end_handle,chest,u)
+				if j > 0:
+					draw_line(last,pos,Color(memory_tint,.68*weight*weight),.6+weight*2,true)
+				last = pos
+			halo(last.x,last.y,74,74,Color(memory_tint,.7))
+			halo(last.x,last.y,28,28,Color(core,.88))
+			draw_circle(last,5.2,core,true,-1,true)
+		else:
+			var t = (age-MEMORY_FLIGHT)/MEMORY_FADE
+			var fade_out = 1.-smoothstep(.06,1.,t)
+			halo(chest.x,chest.y,185+100*t,205+110*t,Color(memory_tint,.29*fade_out))
+			halo(chest.x,chest.y,68,88,Color(core,.19*fade_out))
+			var angle = t*TAU*.78+PI*i
+			var orbit = chest+Vector2(cos(angle)*49,sin(angle)*59)*smoothstep(0,.3,t)
+			halo(orbit.x,orbit.y,72,72,Color(memory_tint,.40*fade_out))
+
 func draw_hero(turn := 0.0, hand_push := Vector2.ZERO, reaction := Vector3.ZERO):
 	var pose_altitude = 0.0 if upper_step >= 0 or standing_on_box else altitude
 	var p = motion.pose(clock,effort,windup,landing,pose_altitude,lift)
 	var origin = Vector2(hero-camera,surface_y(hero)-altitude*ACTOR_SCALE+2300*dropping*dropping)
 	draw_runner(p,origin,pose_altitude,turn,false,0.,hand_push,reaction)
+	draw_memory(origin-Vector2(0,62-24*slide_weight()))
 
 func city_handhold(_companion:bool) -> bool:
 	return false
@@ -1038,14 +1099,15 @@ func advance_friend_hop(dt:float) -> float:
 		return 0.
 	return maxf(0,surface_y(friend_x)-pos.y+4*hop_peak*t*(1-t))
 
-func advance_friend_pose(dt:float,distance:float,height:=0.0,assisting:=false):
+func advance_friend_pose(dt:float,distance:float,height:=0.0,assisting:=false,on_platform:=false):
 	friend_landing = maxf(0,friend_landing-dt)
-	if friend_height > 0 and height <= 0:
-		friend_landing = .32
+	if friend_height > 0 and not friend_on_platform and (height <= 0 or on_platform):
+		friend_landing = .12 if on_platform else .32
+	friend_on_platform = on_platform
 	friend_lift = (height-friend_height)/(dt*ACTOR_SCALE)
 	friend_height = height
 	var stride = -distance if assisting and pulling_box else distance
-	friend_rig.advance(dt,stride,distance/dt,assisting,height>0)
+	friend_rig.advance(dt,stride,distance/dt,assisting,height>0 and not on_platform)
 
 # Composite the whole pose once so overlapping sleeves and joints fade evenly.
 var pose_canvas: Node2D = self
@@ -1079,7 +1141,7 @@ func draw_friend(crouch := 0.0, hand_push := Vector2.ZERO, turn := 0.0):
 	var ground = Vector2(friend_x-camera,surface_y(friend_x))
 	var origin = ground-Vector2(0,friend_height)
 	if friend_assist <= .01:
-		halo(ground.x,ground.y,144*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58*opacity))
+		halo(ground.x,origin.y if friend_on_platform else ground.y,144*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58*opacity))
 	else:
 		origin = ground
 	friend_crouch = crouch
@@ -1096,7 +1158,7 @@ func paint_friend():
 	if friend_assist > .01:
 		draw_assisting_friend()
 	else:
-		var height = friend_height/ACTOR_SCALE
+		var height = 0.0 if friend_on_platform else friend_height/ACTOR_SCALE
 		var origin = Vector2(friend_x-camera,surface_y(friend_x)-friend_height)
 		var pose = friend_rig.pose(clock,0,0,friend_landing,height,friend_lift)
 		draw_runner(pose,origin,height,friend_turn,true,friend_crouch,friend_push)
@@ -1342,7 +1404,10 @@ func puzzle():
 	draw_circle(pivot,12,PROP_SHADE)
 	line(grip+Vector2(-14,0),grip+Vector2(14,0),8,PROP_SHADE)
 	gap_lips(SKY_GAP.x,SKY_GAP.y)
-	draw_set_transform(Vector2(bottle-camera,GROUND+fall*BOTTLE_HEIGHT),0,BOTTLE_SCALE)
+	draw_push_bottle(Vector2(bottle-camera,GROUND+fall*BOTTLE_HEIGHT))
+
+func draw_push_bottle(base:Vector2,zoom:=1.0):
+	draw_set_transform(base,0,BOTTLE_SCALE*zoom)
 	draw_rect(Rect2(-32,-105,64,105),PROP_SHADE)
 	draw_circle(Vector2(0,-105),32,PROP_SHADE)
 	draw_rect(Rect2(-13,-161,26,56),PROP_SHADE)

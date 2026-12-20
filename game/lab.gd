@@ -92,6 +92,7 @@ func lab_floor(x:float) -> float:
 	return GROUND-SKY_HEIGHT*sky-72*bench-115*rise-86*last-rise_steps
 
 func reset_lab(retry:bool):
+	memory_age = -1
 	edge_grace = 0
 	grab_time = -1
 	dropping = 0
@@ -290,6 +291,9 @@ func lab_step(dt:float,before:float,action:bool,previous_height:float,axis:float
 			active = i
 			if action and altitude == 0:
 				lever_pull = minf(1,lever_pull+dt*.8)
+				if lever_pull >= .94 and memory_age < 0:
+					var base = Vector2(x-96,lab_floor(x-96)-42)
+					release_memory(base+Vector2.from_angle(-2.57+lever_pull*1.92)*70,Color("ffd195"))
 			else:
 				lever_pull = maxf(0,lever_pull-dt*2.4)
 			if lever_pull < .94 and before <= x-36:
@@ -956,11 +960,14 @@ func draw_lab_robot():
 	draw_set_transform(Vector2.ZERO)
 
 func draw_wrench(base:Vector2,amount:float):
-	var steel = Color("a7a19a")
 	draw_rect(Rect2(base.x-23,base.y-14,46,56),STEEL)
 	draw_arc(base,62,-2.57,-.65,28,Color("58494a"),4,true)
 	draw_arc(base,62,-2.57,-2.57+1.92*amount,28,AMBER,4,true)
-	draw_set_transform(base,-2.57+amount*1.92)
+	draw_wrench_tool(base,-2.57+amount*1.92)
+
+func draw_wrench_tool(base:Vector2,angle:float,zoom:=1.0):
+	var steel = Color("a7a19a")
+	draw_set_transform(base,angle,Vector2.ONE*zoom)
 	draw_rect(Rect2(12,-7,58,14),steel)
 	draw_rect(Rect2(27,-3,36,6),STEEL)
 	draw_circle(Vector2(70,0),10,steel)

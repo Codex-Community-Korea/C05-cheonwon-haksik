@@ -4,9 +4,19 @@ func _initialize():
 	call_deferred("check")
 
 func check():
-	change_scene_to_file("res://epilouge/ending.tscn")
+	change_scene_to_file("res://game/spring.tscn")
+	await scene_changed
+	var outro = current_scene
+	outro.set_physics_process(false)
+	outro.phase = outro.Phase.CITY
+	outro.ending_time = outro.BLOOM_END
+	for i in 4:
+		outro.advance_ending(.5)
+		assert(outro.sketch_index() == i and current_scene == outro)
+	outro.advance_ending(.26+outro.SKETCH_FADE)
 	await scene_changed
 	var end = current_scene
+	assert(end.scene_file_path == "res://epilouge/ending.tscn" and end.index == 0)
 	end.set_process(false)
 	var music = end.audio.voices.ending
 	assert(music.playing and not end.audio.voices.has("suspense"))
