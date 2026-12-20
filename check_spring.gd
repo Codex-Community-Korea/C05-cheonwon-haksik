@@ -100,6 +100,8 @@ func check():
 	game._unhandled_key_input(key)
 	walk(game,27,false)
 	assert(game.altitude > 150)
+	assert(game.BOTTLE_HEIGHT > game.altitude*game.ACTOR_SCALE)
+	assert(game.GAP_RADIUS == 32*game.BOTTLE_SCALE.x)
 	await process_frame
 	await process_frame
 	snapshot("jump")
@@ -321,6 +323,15 @@ func check():
 	await process_frame
 	snapshot("upper-steps")
 	assert(game.drop_box_x == game.DROP_BOX_START)
+	walk(game,25,false)
+	assert(game.hero == game.drop_box_x-game.DROP_BOX_STOP and game.drop_box_x == game.DROP_BOX_START)
+	var contact = game.hero
+	game.step(1.0/60,0,true)
+	assert(game.hero == contact and game.drop_box_x == game.DROP_BOX_START)
+	walk(game,10,true)
+	var paused_box = game.drop_box_x
+	walk(game,10,false)
+	assert(game.drop_box_x == paused_box and paused_box > game.DROP_BOX_START)
 	walk(game,130,true)
 	assert(game.box_dropped and game.drop_box_x == game.DROP_BOX_EDGE)
 	walk(game,85,false)

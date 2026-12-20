@@ -23,9 +23,11 @@ const LAMP_X = 3310.0
 const ACTOR_SCALE = .59
 const PROP_SCALE = .62
 const FOLLOW_GAP = 91.0
-const BOTTLE_STOP = 83*ACTOR_SCALE+13*PROP_SCALE
+const BOTTLE_SCALE = Vector2(1.18,.88)
+const BOTTLE_HEIGHT = 172*BOTTLE_SCALE.y
+const GAP_RADIUS = 32*BOTTLE_SCALE.x
+const BOTTLE_STOP = 81*ACTOR_SCALE+GAP_RADIUS
 const BOX_STOP = 81*ACTOR_SCALE+70*PROP_SCALE
-const GAP_RADIUS = 61*PROP_SCALE
 const LAMP_SCALE = .78*PROP_SCALE
 const MIRROR_Y = GROUND-420*LAMP_SCALE
 const DECK_START = 3350.0
@@ -70,7 +72,8 @@ const UPPER_STEPS = [
 const DROP_BOX_START = 9930.0
 const DROP_BOX_SIZE = Vector2(72,66)
 const DROP_BOX_EDGE = UPPER_STEPS[-1].y+DROP_BOX_SIZE.x*.5+1
-const DROP_BOX_STOP = DROP_BOX_SIZE.x*.5+81*ACTOR_SCALE
+const DROP_BOX_STOP = DROP_BOX_SIZE.x*.5+16.0
+var standing_on_box := false
 const LOWER_GATE = 10190.0
 const END = 10690.0
 var upper_step := -1
@@ -282,9 +285,19 @@ func _unhandled_key_input(event):
 			var full = DisplayServer.window_get_mode() == DisplayServer.WINDOW_MODE_FULLSCREEN
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 
+# Grounded patches only, leaving puzzle controls and pit edges unobstructed.
+const MEADOWS = [
+	Vector2(360,490), Vector2(630,930), Vector2(1040,1180), Vector2(1340,1510),
+	Vector2(1750,1830), Vector2(2350,2490), Vector2(3130,3220), Vector2(4565,4690),
+	Vector2(5210,5320), Vector2(6830,6900), Vector2(7880,8070), Vector2(8720,8830),
+	Vector2(9100,9240), Vector2(9560,9750), Vector2(10410,10520)
+]
+var meadow_meshes: Array[ArrayMesh] = []
+
 func reset_checkpoint():
 	dropping = 0
 	upper_step = -1
+	standing_on_box = false
 	box_dropped = false
 	drop_box_x = DROP_BOX_START
 	box_drop_progress = 0
@@ -378,7 +391,30 @@ func follow_slope(prev):
 func on_rope(wx:float) -> bool:
 	return wx >= ROPE_START and wx <= ROPE_END
 
-func update_split_path(dt:float,axis:float,action:bool,previous_altitude:float):
+func update_split_path(dt:float,axis:float,action:bool,previous_altitude:float,prev:float):
+	var deck_height = UPPER_STEPS[-1].z
+	var top = deck_height+DROP_BOX_SIZE.y
+	var feet = altitude*ACTOR_SCALE
+	var left = drop_box_x-DROP_BOX_STOP
+	var right = drop_box_x+DROP_BOX_STOP
+	var landing_width = DROP_BOX_STOP-1
+	if not box_dropped:
+		if standing_on_box and absf(hero-drop_box_x) > landing_width:
+			standing_on_box = false
+		if lift <= 0 and previous_altitude*ACTOR_SCALE >= top-.01 and feet <= top and absf(hero-drop_box_x) <= landing_width:
+			standing_on_box = true
+			altitude = top/ACTOR_SCALE
+			lift = 0
+		elif maxf(feet,previous_altitude*ACTOR_SCALE) >= deck_height-.1 and feet < top:
+			if prev <= left and hero > left:
+				hero = left
+				speed = 0
+			elif prev >= right and hero < right:
+				hero = right
+				speed = 0
+			elif hero > left and hero < right and lift <= 0:
+				hero = left if prev < drop_box_x else right
+				speed = 0
 	if upper_step >= 0:
 		var deck = UPPER_STEPS[upper_step]
 		if hero < deck.x or hero > deck.y:
@@ -392,13 +428,13 @@ func update_split_path(dt:float,axis:float,action:bool,previous_altitude:float):
 				altitude = deck.z/ACTOR_SCALE
 				lift = 0
 				break
-	if upper_step == UPPER_STEPS.size()-1 and not box_dropped and hero >= drop_box_x-DROP_BOX_STOP:
-		if action and axis > 0:
+	if upper_step == UPPER_STEPS.size()-1 and not box_dropped and windup == 0:
+		if action and axis > 0 and absf(hero-left) < 1:
 			push = true
 			drop_box_x = minf(DROP_BOX_EDGE,drop_box_x+dt*120)
 			box_dropped = drop_box_x == DROP_BOX_EDGE
-		hero = drop_box_x-DROP_BOX_STOP
-		speed = 0
+			hero = drop_box_x-DROP_BOX_STOP
+			speed = 0
 	if box_dropped:
 		box_drop_progress = minf(1,box_drop_progress+dt*1.2)
 		if box_drop_progress == 1:
@@ -466,14 +502,15 @@ func advance_jump(dt:float):
 	if windup > 0:
 		windup = maxf(0,windup-dt)
 		if windup == 0:
+			standing_on_box = false
 			lift = 850
 			upper_step = -1
-	elif jump_buffer > 0 and (altitude == 0 or upper_step >= 0) and not push:
+	elif jump_buffer > 0 and (altitude == 0 or upper_step >= 0 or standing_on_box) and not push:
 		windup = .075
 		jump_buffer = 0
 		landing = 0
 	jump_buffer = maxf(0,jump_buffer-dt)
-	if upper_step < 0 and (altitude > 0 or lift > 0):
+	if not standing_on_box and upper_step < 0 and (altitude > 0 or lift > 0):
 		lift -= dt*(2050 if lift > 0 else 2540)
 		altitude = maxf(0,altitude+lift*dt)
 		if altitude == 0:
@@ -585,7 +622,7 @@ func step(dt:float,axis:float,action:bool,walking:=false):
 					elif prev >= ROPE_GATE+40 and hero < ROPE_GATE+40:
 						hero = ROPE_GATE+40
 						speed = 0
-				update_split_path(dt,axis,action,previous_altitude)
+				update_split_path(dt,axis,action,previous_altitude,prev)
 				jump_course(prev)
 				if hero > SWING_GAP.x and hero < SWING_GAP.y and altitude == 0:
 					dropping = .001
@@ -662,7 +699,7 @@ func braced_arm(shoulder:Vector2,target:Vector2,upper_length:=42.0,lower_length:
 	return PackedVector2Array([elbow,shoulder+direction*distance])
 
 func draw_hero():
-	var pose_altitude = 0.0 if upper_step >= 0 else altitude
+	var pose_altitude = 0.0 if upper_step >= 0 or standing_on_box else altitude
 	var p = motion.pose(clock,effort,windup,landing,pose_altitude,lift)
 	var origin = Vector2(hero-camera,surface_y(hero)-altitude*ACTOR_SCALE+2300*dropping*dropping)
 	var scale_xy = Vector2(face,1)*ACTOR_SCALE
@@ -696,6 +733,8 @@ func draw_hero():
 		line(toe,toe+(toe-ankle).normalized()*4,7,Color("121115"))
 
 	var reach = 73.0 if fall<1 else (BOX_STOP-70*PROP_SCALE)/ACTOR_SCALE
+	if upper_step == UPPER_STEPS.size()-1:
+		reach = 16.0/ACTOR_SCALE
 	for arm in [8,11]:
 		var front = arm==11
 		var shoulder = neck+Vector2(-9 if front else 6,11).rotated(tilt)
@@ -800,7 +839,7 @@ func draw_assisting_friend():
 	line(hip,neck,29,Color.BLACK)
 	line(neck+Vector2(0,7),neck+Vector2(0,-8),13,Color.BLACK)
 	draw_friend_head(neck)
-	var prop_edge = box-70*PROP_SCALE if fall == 1 else bottle-13*PROP_SCALE
+	var prop_edge = box-70*PROP_SCALE if fall == 1 else bottle-GAP_RADIUS
 	var hand_x = (prop_edge-friend_x)/ACTOR_SCALE-(16 if pulling_box else 0)
 	for offset in [-5,5]:
 		var shoulder = neck+Vector2(0,8+offset*.5)
@@ -928,6 +967,42 @@ const BURIED_BOTTLES = [
 	Vector3(10520,-.73,42), Vector3(10580,.26,25)
 ]
 
+func build_meadow(foreground:bool) -> ArrayMesh:
+	var vertices = PackedVector2Array()
+	var colors = PackedColorArray()
+	var shade = Color("234639") if foreground else Color("284337")
+	for patch in MEADOWS:
+		for wx in range(int(patch.x),int(patch.y),9):
+			var taper = smoothstep(0,35,minf(wx-patch.x,patch.y-wx))
+			var height = (29+21*taper if foreground else 48+32*taper)*(.45+.55*taper)
+			var base = Vector2(wx,surface_y(wx)+2)
+			for k in 4:
+				var seed_value = wx*2.37+k*4.1
+				var length = height*(.65+.3*sin(seed_value))
+				var angle = .48*cos(seed_value)
+				var foot = base+Vector2(k*2,0)
+				var tip = foot+Vector2(sin(angle),-cos(angle))*length
+				vertices.append(foot-Vector2(3,0))
+				vertices.append(tip)
+				vertices.append(foot+Vector2(3,0))
+				colors.append(shade)
+				colors.append(shade.lerp(Color("769060"),.35+.2*sin(seed_value)))
+				colors.append(shade)
+	var data = []
+	data.resize(Mesh.ARRAY_MAX)
+	data[Mesh.ARRAY_VERTEX] = vertices
+	data[Mesh.ARRAY_COLOR] = colors
+	var mesh = ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,data)
+	return mesh
+
+func draw_meadows(foreground:bool):
+	# Build after the opening, once the spring landscape is active.
+	if meadow_meshes.is_empty():
+		meadow_meshes.append(build_meadow(false))
+		meadow_meshes.append(build_meadow(true))
+	draw_mesh(meadow_meshes[int(foreground)],null,Transform2D(0,Vector2(-camera,0)))
+
 func draw_buried_bottles():
 	for entry in BURIED_BOTTLES:
 		var x = entry.x-camera
@@ -945,14 +1020,19 @@ func draw_buried_bottles():
 		draw_set_transform(Vector2.ZERO)
 
 func puzzle():
+	draw_meadows(false)
 	draw_buried_bottles()
 	if not filled:
 		gap_lips(GAP-GAP_RADIUS,GAP+GAP_RADIUS)
+	var pit_left = GAP-camera-GAP_RADIUS
+	var floor_y = GROUND+BOTTLE_HEIGHT
+	draw_rect(Rect2(pit_left,GROUND,2*GAP_RADIUS,BOTTLE_HEIGHT),Color("101f22"))
+	draw_rect(Rect2(pit_left,floor_y,2*GAP_RADIUS,1080-floor_y),Color("09191c"))
+	draw_line(Vector2(pit_left,floor_y),Vector2(pit_left+2*GAP_RADIUS,floor_y),PROP_EDGE,4)
 	path_segment(-50,GAP-GAP_RADIUS)
 	path_segment(GAP+GAP_RADIUS,DECK_START)
 	draw_walkway(DECK_START,DECK_END)
 	path_segment(DECK_END,BRIDGE)
-	var height = .76*PROP_SCALE
 	var edge = BRIDGE+340
 	for pit in PITS:
 		path_segment(edge,pit.x)
@@ -988,7 +1068,7 @@ func puzzle():
 	draw_circle(pivot,12,PROP_SHADE)
 	line(grip+Vector2(-14,0),grip+Vector2(14,0),8,PROP_SHADE)
 	gap_lips(SKY_GAP.x,SKY_GAP.y)
-	draw_set_transform(Vector2(bottle-camera,GROUND+fall*172*height),0,Vector2((1+fall)*PROP_SCALE,height))
+	draw_set_transform(Vector2(bottle-camera,GROUND+fall*BOTTLE_HEIGHT),0,BOTTLE_SCALE)
 	draw_rect(Rect2(-32,-105,64,105),PROP_SHADE)
 	draw_circle(Vector2(0,-105),32,PROP_SHADE)
 	draw_rect(Rect2(-13,-161,26,56),PROP_SHADE)
@@ -1231,6 +1311,7 @@ func _draw():
 	lamp(END+75,done)
 	draw_friend()
 	draw_hero()
+	draw_meadows(true)
 	if landing > 0:
 		var age = 1-landing/.32
 		for i in 12:
