@@ -46,7 +46,7 @@ func check():
 	key.keycode = KEY_UP
 	game._unhandled_key_input(key)
 	walk(game,35,true)
-	assert(game.altitude > 0 and not game.push and game.bottle == 1640 and game.hero <= 1558)
+	assert(game.altitude > 0 and not game.push and game.bottle == 1640 and is_equal_approx(game.hero,game.bottle-game.BOTTLE_STOP))
 	walk(game,28,false)
 	walk(game,40,true)
 	await process_frame
@@ -66,6 +66,10 @@ func check():
 	assert(game.box == game.BOX_START and game.blink > 0 and game.met)
 	walk(game,440,true)
 	assert(game.box > game.BOX_START and game.box < game.BEAM_X)
+	assert(is_equal_approx(game.hero,game.box-game.BOX_STOP))
+	await process_frame
+	await process_frame
+	snapshot("crate")
 	var paused = game.box
 	walk(game,20,false)
 	assert(game.box == paused)
