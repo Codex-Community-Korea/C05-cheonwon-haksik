@@ -106,6 +106,9 @@ func reset_lab(retry:bool):
 	lab_friend_height = 0
 	position = Vector2.ZERO
 	scale = Vector2.ONE
+	hop_duration = 0
+	friend_height = 0
+	friend_landing = 0
 	if not retry:
 		lab_saved = false
 		lab_time = 0
@@ -195,7 +198,7 @@ func check_lab_decks(previous_height:float):
 			return
 
 func follow_lab_route():
-	if hero < CATWALK or hero > 7890:
+	if hero < CATWALK or hero >= 7560:
 		lab_trail.clear()
 		lab_friend_height = 0
 		return
@@ -678,24 +681,22 @@ func draw_wind_tunnel():
 		draw_rect(Rect2(-39+j*10,-6,4,12),STEEL)
 	draw_set_transform(Vector2.ZERO)
 
-func draw_lab_friend():
-	friend_air = maxf(lab_friend_height,94*(1-pow((friend_x-load_x)/106.0,2)))
-	if friend_x >= FAN_START and friend_x < 8580:
-		var t = (friend_x-FAN_START)/(8580.0-FAN_START)
-		friend_air = lab_floor(friend_x)-GROUND+SKY_HEIGHT*t+1320*t*(1-t)
+func advance_lab_hop(dt:float,old:float) -> float:
+	if not lab_trail.is_empty():
+		return lab_friend_height
+	try_friend_hop(old,FAN_START,8580,330,1.4)
 	for gap in SKY_BREAKS:
-		friend_air = maxf(friend_air,90*(1-pow((friend_x-(gap.x+gap.y)*.5)/110,2)))
-	var gap_under_friend = final_gap(friend_x)
-	if gap_under_friend != Vector3.ZERO:
-		var t = inverse_lerp(gap_under_friend.x,gap_under_friend.y,friend_x)
-		friend_air += lab_floor(friend_x)-lerpf(lab_floor(gap_under_friend.x),lab_floor(gap_under_friend.y),t)
+		try_friend_hop(old,gap.x-45,gap.y+45,90,.74)
 	for x in ACID_PITS:
-		friend_air = maxf(friend_air,75*(1-pow((friend_x-x)/107.0,2)))
+		try_friend_hop(old,x-100,x+100,75,.74)
+	var box_hop:float = 94*(1-pow((friend_x-load_x)/106.0,2))
+	return maxf(box_hop,advance_friend_hop(dt))
+
+func draw_lab_friend():
 	var crouch = 0.0
 	for x in DUCTS:
 		crouch = maxf(crouch,1-smoothstep(32,93,absf(friend_x-x)))
-	draw_friend(0,false,crouch)
-	friend_air = 0
+	draw_friend(0,crouch)
 
 func draw_lab_bank(start:float, stop:float):
 	if start >= stop:

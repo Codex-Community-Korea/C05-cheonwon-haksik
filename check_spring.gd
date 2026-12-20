@@ -365,38 +365,93 @@ func check():
 	await process_frame
 	await process_frame
 	snapshot("library")
-	for i in 120:
-		game.advance_room(1.0/60,1,false)
-	assert(game.hero < game.dock(0) and game.dropping == 0)
+	var before_board = game.hero
 	for index in 2:
-		for i in 400:
-			if game.hero >= game.dock(index):
+		game.delivered = index
+		game.hero = game.boarding_center(index).x+85
+		assert(not game.library_step(1.0/60,Vector2.ZERO,true))
+		assert(game.flight == -1)
+	game.hero = before_board
+	game.delivered = 0
+	for i in 400:
+		if game.hero >= game.boarding_center(0).x:
+			break
+		game.advance_room(1.0/60,1,false)
+	assert(game.flight == -1 and game.above_sheet(0))
+	game.advance_room(1.0/60,0,true)
+	assert(game.flight == 0)
+	var start = game.glider
+	for i in 100:
+		game.advance_room(1.0/60,0,i%2 == 0)
+	assert(game.page == 0 and game.glider == start)
+	for i in 90:
+		game.advance_room(1.0/60,1,false)
+		if game.return_time > 0:
+			break
+	assert(game.return_time > 0 and game.page == 0 and game.lights == 0)
+	for i in 30:
+		game.advance_room(1.0/60,0,false)
+	var path = [1,2,4,3,4,5]
+	for next in path:
+		if game.page == 4 and game.lights != game.GOAL:
+			steer_to(game,5)
+			assert(game.page == 4 and game.flight == 0)
+		steer_to(game,next)
+		assert(game.page == next)
+		if next == 1:
+			game.queue_redraw()
+			await process_frame
+			await process_frame
+			snapshot("paper0")
+	check_dismount(game,0)
+	assert(game.flight == -1 and game.delivered == 1)
+	game.course_rng.seed = 1024
+	var previous_lane = -1.
+	for attempt in 4:
+		for i in 300:
+			if game.hero >= game.boarding_center(1).x:
 				break
 			game.advance_room(1.0/60,1,false)
+		assert(game.flight == -1)
 		game.advance_room(1.0/60,0,true)
-		assert(game.flight == index)
-		for i in 90:
-			game.advance_room(1.0/60,0,true)
-		assert(game.flight == index and game.page == 0)
-		var path = [1,2,4,3,4,5] if index == 0 else [1,2,4,2,3,2,4,5]
-		for next in path:
-			if game.page == 4 and game.lights != game.GOALS[index]:
-				select_page(game,5)
-				game.advance_room(1.0/60,0,true)
-				assert(game.target_page == 4)
-			select_page(game,next)
-			game.advance_room(1.0/60,0,true)
-			for frame in 85:
-				game.clock += 1.0/60
-				game.advance_room(1.0/60,0,false)
-			assert(game.page == next)
-			if next == 1:
+		assert(game.flight == 1 and game.library_saved)
+		assert(game.pencil_x(0) == game.INK_START)
+		assert(game.pencil_lane != previous_lane)
+		previous_lane = game.pencil_lane
+		for i in 520:
+			var vertical = 0
+			var aim = game.pencil_lane+40
+			if attempt == 0:
+				aim = 814
+			elif game.glider.x > 3550:
+				aim = 798 if attempt == 1 else game.opening_center(false).y+40
+				if game.glider.x > 4140:
+					aim = 225 if attempt == 2 else game.opening_center(true).y+40
+				if game.glider.x > 4680:
+					aim = 800
+			if absf(game.glider.y-aim) > 18:
+				vertical = signf(aim-game.glider.y)
+			game.clock += 1.0/60
+			var early_e = attempt == 3 and game.glider.x >= 4510 and game.glider.x < 4516
+			game.advance_room(1.0/60,1,early_e,vertical)
+			if i == 125 and attempt == 2:
 				game.queue_redraw()
 				await process_frame
 				await process_frame
-				snapshot("paper"+str(index))
-		game.advance_room(1.0/60,0,true)
-		assert(game.flight == -1 and game.delivered == index+1)
+				snapshot("dodge")
+			if game.docked or game.flight < 0:
+				break
+		if attempt == 0:
+			assert(game.flight_time < 1.0)
+		if attempt < 3:
+			assert(game.hero == game.DESK_LAMP and game.delivered == 1)
+		else:
+			assert(game.dismount_buffer > 0 and not game.docked)
+			assert(game.delivered == 2 and game.flight == -1)
+			assert(game.glider.y < game.GROUND-155)
+	for i in 65:
+		game.advance_room(1.0/60,0,false)
+	assert(game.friend_x >= game.CHASMS[1].y and game.dropping == 0)
 	for i in 160:
 		game.advance_room(1.0/60,1,false)
 	assert(not game.done and game.hero-game.camera > 1450)
@@ -744,13 +799,15 @@ func check():
 	await process_frame
 	await process_frame
 	snapshot("dining-door")
-	for i in 76:
+	for i in 108:
 		game.advance_room(1.0/60,0,false)
 	game.queue_redraw()
 	await process_frame
 	await process_frame
 	snapshot("threshold")
-	for i in 110:
+	assert(game.door_depth > 0 and game.door_depth < 1)
+	for i in 78:
+		assert(game.friend_x == game.ROOM_EXIT and game.friend_rig.weight == 0)
 		game.advance_room(1.0/60,0,false)
 	assert(game.door_depth == 1 and game.hero == game.DOOR_STOP and game.altitude == 0)
 	game.advance_room(1.0/60,-1,false)
@@ -760,8 +817,13 @@ func check():
 	assert(game.hero == game.DOOR_CONTACT and game.ending_time >= 0)
 	await process_frame
 	await process_frame
+	assert(game.face == 1)
 	for i in 105:
-		game._physics_process(1.0/60)
+		game.advance_room(1.0/60,1,true)
+		assert(game.hero == game.DOOR_CONTACT)
+		if i == 82:
+			assert(game.face == -1 and game.ending_time < game.LAMP_ON)
+	game.queue_redraw()
 	await process_frame
 	await process_frame
 	snapshot("closed")
@@ -776,6 +838,36 @@ func check():
 	await process_frame
 	await process_frame
 	snapshot("whiteout")
+	game.phase = game.Phase.LIBRARY
+	game.skip_stage()
+	# Stop or reverse while the companion is over a pit.
+	for reverse in [false,true]:
+		game.phase = game.Phase.LAB
+		game.reset_lab(false)
+		game.reset_lab(true)
+		game.hero = 960
+		game.friend_x = 678
+		for i in 18:
+			game.advance_room(1.0/60,1,false)
+		assert(game.friend_height > 40 and game.hop_duration > 0)
+		for i in 60:
+			game.advance_room(1.0/60,-1 if reverse and i < 8 else 0,false)
+		assert(game.friend_x >= 880 and game.friend_height == 0)
+		assert(game.friend_rig.jump_time == 0 and game.hop_duration == 0)
+	game.phase = game.Phase.SPRING
+	game.reset_checkpoint()
+	game.filled = true
+	game.fall = 1
+	game.reflected = true
+	game.gate = 1
+	game.hero = 3900
+	game.friend_x = 3504
+	for i in 18:
+		game.step(1.0/60,1,false)
+	assert(game.friend_height > 40)
+	for i in 60:
+		game.step(1.0/60,0,false)
+	assert(game.friend_x >= 3715 and game.friend_height == 0 and game.friend_rig.jump_time == 0)
 	game.phase = game.Phase.LAB
 	game.skip_stage()
 	assert(game.phase == game.Phase.CITY and game.hero == game.START_HERO)
@@ -785,14 +877,41 @@ func check():
 	print("SPRING PASS")
 	quit()
 
-func select_page(game,next):
-	game.advance_room(1.0/60,0,false)
-	for i in 3:
-		if game.ROUTES[game.flight][game.page][game.choice] == next:
-			return
+func check_dismount(game,index):
+	assert(game.docked and game.flight == index)
+	assert(game.glider.x < game.CHASMS[index].y+40)
+	var x = game.glider.x
+	for i in 45:
 		game.advance_room(1.0/60,1,false)
-		game.advance_room(1.0/60,0,false)
-	assert(false)
+	assert(game.glider.x == x and game.flight == index)
+	var tap = InputEventKey.new()
+	tap.keycode = KEY_E
+	tap.pressed = true
+	game._unhandled_key_input(tap)
+	tap.pressed = false
+	game._unhandled_key_input(tap)
+	game.advance_room(1.0/60,0,false)
+	assert(game.flight == -1 and not game.docked)
+
+func steer_to(game,number):
+	var origin = game.sheet_position(game.page)
+	var end = game.sheet_position(number)
+	var locked = not game.open_route(number)
+	for target in [game.route_curve(origin,end,.5),end]:
+		for i in 150:
+			if game.flight < 0 or game.docked:
+				return
+			if game.return_time > 0:
+				assert(locked)
+				for j in 30:
+					game.advance_room(1.0/60,0,false)
+				return
+			var delta = target-game.glider
+			if delta.length() < 15:
+				break
+			var direction = Vector2(signf(delta.x) if absf(delta.x)>10 else 0,signf(delta.y) if absf(delta.y)>10 else 0)
+			game.clock += 1.0/60
+			game.advance_room(1.0/60,direction.x,false,direction.y)
 
 func jump(game):
 	var input = InputEventKey.new()

@@ -20,6 +20,8 @@ const DOOR_STOP = ROOM_EXIT - 165.0
 const DOOR_HALF_WIDTH = 43.0
 const DOOR_CONTACT = ROOM_EXIT - DOOR_HALF_WIDTH - 12.0
 const FINAL_LAMP = DOOR_STOP - 155.0
+const TURN_START = .65
+const TURN_END = 1.45
 const LAMP_ON = 1.65
 const BLOOM_START = 2.15
 const BLOOM_END = 8.65
@@ -113,6 +115,10 @@ void fragment(){
 	add_child(overlay)
 
 func _unhandled_key_input(event):
+	if phase == Phase.LIBRARY and flight >= 0 and event.keycode == KEY_E and event.pressed and not event.echo:
+		# Preserve taps that begin and end between two physics ticks.
+		dismount_buffer = DISMOUNT_WINDOW
+		return
 	if event.keycode == KEY_P and event.pressed and not event.echo:
 		get_viewport().set_input_as_handled()
 		skip_stage()
@@ -187,7 +193,7 @@ func _physics_process(dt):
 		if fade > 0:
 			advance_reveal(dt)
 		else:
-			advance_room(dt,Input.get_axis("ui_left","ui_right"),Input.is_key_pressed(KEY_E))
+			advance_room(dt,Input.get_axis("ui_left","ui_right"),Input.is_key_pressed(KEY_E),Input.get_axis("ui_up","ui_down"))
 		queue_redraw()
 		return
 	if phase == Phase.SPRING:
@@ -197,8 +203,7 @@ func _physics_process(dt):
 			hero = START_HERO
 			var old_friend = friend_x
 			friend_x = move_toward(friend_x,hero-FOLLOW_GAP,dt*220)
-			friend_stride += absf(friend_x-old_friend)*.045
-			friend_motion = move_toward(friend_motion,1 if absf(friend_x-old_friend)>.01 else 0,dt*8)
+			advance_friend_pose(dt,absf(friend_x-old_friend))
 			motion.advance(dt,absf(hero-before),absf(hero-before)/dt,false,false)
 			clock += dt
 			queue_redraw()
@@ -242,7 +247,7 @@ func advance_passage(dt):
 		warmth = minf(1,warmth+dt*.85)
 		landing = maxf(0,landing-dt)
 		motion.advance(dt,0,0,false,false)
-		friend_motion = move_toward(friend_motion,0,dt*8)
+		advance_friend_pose(dt,0)
 		var slide = smoothstep(.75,TRANSITION_TIME,passage_time)
 		var exit_lamp = END+75 if phase == Phase.SPRING else room_lamp()
 		camera = lerpf(departure_camera,exit_lamp-START_LAMP,slide)
@@ -257,15 +262,14 @@ func advance_door(dt):
 	advance_jump(dt)
 	motion.advance(dt,0,0,false,altitude>0)
 	var old = friend_x
-	var walk = clampf((door_time-.35)/2.25,0,1)
+	var walk = clampf((door_time-.25)/1.95,0,1)
 	friend_x = lerpf(door_friend_start,ROOM_EXIT,smoothstep(0,1,walk))
-	var previous_depth = door_depth
-	door_depth = smoothstep(2.05,4.15,door_time)
-	var distance = absf(friend_x-old)+55*(door_depth-previous_depth)
-	friend_stride += distance*.045
-	friend_motion = move_toward(friend_motion,1 if distance>.01 else 0,dt*9)
+	# Finish the walk and settle into idle before receding into the light.
+	door_depth = smoothstep(2.4,4.15,door_time)
+	var distance = absf(friend_x-old)
+	advance_friend_pose(dt,distance)
 
-func advance_room(dt,axis,action):
+func advance_room(dt,axis,action,vertical:=0.0):
 	if phase == Phase.LAB and grab_time >= 0:
 		advance_robot_throw(dt)
 		return
@@ -280,7 +284,7 @@ func advance_room(dt,axis,action):
 		return
 	var pressed = action and not held
 	held = action
-	if phase == Phase.LIBRARY and library_step(dt,pressed,axis):
+	if phase == Phase.LIBRARY and library_step(dt,Vector2(axis,vertical),pressed):
 		if flight >= 0:
 			var center = (CHASMS[flight].x+CHASMS[flight].y)*.5
 			camera = lerpf(camera,center-995,1-exp(-dt*4))
@@ -319,8 +323,10 @@ func advance_room(dt,axis,action):
 		follow_lab_route()
 	if absf(gap)>12:
 		friend_face = signf(gap)
-	friend_stride += absf(friend_x-old)*.045
-	friend_motion = move_toward(friend_motion,1 if old!=friend_x else 0,dt*9)
+	var height = advance_lab_hop(dt,old) if phase == Phase.LAB else friend_air
+	if hop_duration > 0:
+		friend_face = signf(hop_end.x-hop_start.x)
+	advance_friend_pose(dt,absf(friend_x-old),height)
 	camera = lerpf(camera,clampf(hero-740,0,room_width()-1920),1-exp(-dt*5))
 	if phase == Phase.CITY and hero >= DOOR_STOP:
 		door_time = 0
@@ -428,8 +434,7 @@ func advance_intro(dt,axis,action):
 		elif hero-friend_x > FOLLOW_GAP:
 			friend_x = hero-FOLLOW_GAP
 		friend_face = 1 if friend_x<=hero else -1
-		friend_stride += absf(old-friend_x)*.045
-		friend_motion = move_toward(friend_motion,1 if old!=friend_x else 0,dt*9)
+		advance_friend_pose(dt,absf(old-friend_x))
 	motion.advance(dt,absf(hero-before),absf(hero-before)/dt,false,altitude>0)
 	queue_redraw()
 
@@ -441,6 +446,8 @@ func advance_ending(dt):
 		return
 	advance_jump(dt)
 	motion.advance(dt,0,0,false,altitude>0)
+	if ending_time >= (TURN_START+TURN_END)*.5:
+		face = -1
 	if previous < LAMP_ON and ending_time >= LAMP_ON:
 		arrive(FINAL_LAMP)
 	if ending_time >= LAMP_ON:
@@ -493,11 +500,11 @@ func _draw():
 		if phase == Phase.LAB:
 			draw_lab_friend()
 		elif door_depth < 1:
-			draw_friend(door_depth,false)
+			draw_friend(door_depth)
 			if door_depth > 0:
 				var veil = sin(door_depth*PI)
 				halo(ROOM_EXIT-camera,GROUND-48,132,189,Color(1,.86,.65,.38*veil))
-		draw_hero()
+		draw_hero(smoothstep(TURN_START,TURN_END,ending_time))
 		return
 	if phase==Phase.SPRING:
 		super()
