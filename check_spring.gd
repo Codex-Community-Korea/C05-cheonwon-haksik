@@ -360,11 +360,115 @@ func check():
 		game._physics_process(1.0/60)
 	assert(not game.overlay.visible)
 	for i in 90:
-		game.advance_library(1.0/60,1)
+		game.advance_room(1.0/60,1,false)
 	assert(game.hero > screen_x+300 and game.friend_x < game.hero)
 	await process_frame
 	await process_frame
 	snapshot("library")
+	for i in 120:
+		game.advance_room(1.0/60,1,false)
+	assert(game.hero < game.dock(0) and game.dropping == 0)
+	for index in 2:
+		for i in 400:
+			if game.hero >= game.dock(index):
+				break
+			game.advance_room(1.0/60,1,false)
+		game.advance_room(1.0/60,0,true)
+		assert(game.flight == index)
+		for i in 180:
+			game.advance_room(1.0/60,0,true)
+		assert(game.flight == index and game.paper_height > 100)
+		game.queue_redraw()
+		await process_frame
+		await process_frame
+		snapshot("paper"+str(index))
+		if index == 1:
+			assert(game.library_saved)
+			game.advance_room(1.0/60,0,false)
+			game.advance_room(1.0/60,0,true)
+			for i in 150:
+				game.advance_room(1.0/60,0,false)
+			assert(game.hero == game.DESK_LAMP and game.flight == -1)
+			for i in 70:
+				game.advance_room(1.0/60,1,false)
+			game.advance_room(1.0/60,0,true)
+			assert(game.flight == 1)
+			for i in 180:
+				game.advance_room(1.0/60,0,false)
+		for i in 270:
+			game.advance_room(1.0/60,0,false)
+		game.advance_room(1.0/60,0,true)
+		assert(game.flight == -1 and game.delivered == index+1)
+	for i in 160:
+		game.advance_room(1.0/60,1,false)
+	assert(not game.done and game.hero-game.camera > 1450)
+	game.advance_room(1.0/60,0,true)
+	assert(game.done)
+	for i in 217:
+		game._physics_process(1.0/60)
+	await process_frame
+	await process_frame
+	assert(game.hero-game.camera == game.START_HERO)
+	for i in 265:
+		game._physics_process(1.0/60)
+	assert(game.phase == game.Phase.LAB and not game.overlay.visible)
+	assert(game.hero == game.START_HERO and game.friend_x == game.hero-game.FOLLOW_GAP)
+	game.advance_room(1.0/60,1,false)
+	assert(game.hero > game.START_HERO)
+	await process_frame
+	await process_frame
+	snapshot("lab")
+	game.phase = game.Phase.LIBRARY
+	game.skip_stage()
+	assert(game.phase == game.Phase.LAB and game.hero == game.START_HERO)
+	for i in 660:
+		game.advance_room(1.0/60,1,false)
+	assert(not game.done and game.hero-game.camera > 1450)
+	game.advance_room(1.0/60,0,true)
+	assert(game.done)
+	for i in 217:
+		game._physics_process(1.0/60)
+	await process_frame
+	await process_frame
+	for i in 265:
+		game._physics_process(1.0/60)
+	assert(game.phase == game.Phase.CITY and game.hero == game.START_HERO)
+	for i in 660:
+		game.advance_room(1.0/60,1,false)
+	game.advance_room(1.0/60,0,true)
+	assert(game.hero == game.DOOR_STOP and game.door_time >= 0)
+	jump(game)
+	for i in 65:
+		game.advance_room(1.0/60,-1,true)
+	assert(game.friend_x > game.hero and game.friend_x < game.ROOM_EXIT)
+	await process_frame
+	await process_frame
+	snapshot("dining-door")
+	for i in 170:
+		game.advance_room(1.0/60,0,false)
+	assert(game.door_depth == 1 and game.hero == game.DOOR_STOP and game.altitude == 0)
+	game.advance_room(1.0/60,-1,false)
+	assert(game.hero < game.DOOR_STOP)
+	for i in 36:
+		game.advance_room(1.0/60,1,false)
+	assert(game.hero == game.DOOR_CONTACT and game.ending_time >= 0)
+	await process_frame
+	await process_frame
+	snapshot("closed")
+	for i in 106:
+		game._physics_process(1.0/60)
+	await process_frame
+	await process_frame
+	snapshot("bloom-final")
+	for i in 150:
+		game._physics_process(1.0/60)
+	assert(game.hero == game.DOOR_CONTACT and game.shade.get_shader_parameter("whiteout") == 1.0)
+	await process_frame
+	await process_frame
+	snapshot("whiteout")
+	game.phase = game.Phase.LAB
+	game.skip_stage()
+	assert(game.phase == game.Phase.CITY and game.hero == game.START_HERO)
 	await create_timer(1.1).timeout
 	game.queue_free()
 	await process_frame

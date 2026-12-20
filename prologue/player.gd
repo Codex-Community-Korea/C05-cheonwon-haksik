@@ -16,16 +16,19 @@ const GAME = preload("res://spring.tscn")
 var index := 0
 var elapsed := 0.0
 var requested := 0
+var hint_time := 0.0
 
 func _ready():
 	$Current.texture = CUTS[0]
 
 func _process(delta):
 	elapsed += delta
+	hint_time += delta
+	$SpaceHint.modulate.a = .78 + .22*cos(hint_time*TAU/2.4)
 	var blend = smoothstep(0.0, FADE_TIME, elapsed)
 	if index == CUTS.size():
 		$Current.modulate.a = 1.0 - blend
-		$SpaceHint.modulate.a = 1.0 - blend
+		$SpaceHint.modulate.a *= 1.0 - blend
 		if elapsed >= FADE_TIME:
 			get_tree().change_scene_to_packed(GAME)
 		return
