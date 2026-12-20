@@ -11,6 +11,9 @@ var preview_time := 0.0
 
 const SKY = preload("res://assets/backgrounds/01-campus.png")
 const TREES = preload("res://assets/backgrounds/near1.png")
+const PROP_SHADE = Color("202e33")
+const PROP_EDGE = Color("53635f")
+const PROP_WOOD = Color("303936")
 const INK = Color("111b20")
 const GROUND = 844
 const GAP = 2130.0
@@ -28,7 +31,7 @@ const MIRROR_Y = GROUND-420*LAMP_SCALE
 const DECK_START = 3350.0
 const DECK_END = 3910.0
 const BRIDGE = 4000.0
-const HURDLES = [3610.0,5410.0]
+const HURDLES = [3610.0,5410.0,8650.0,10360.0]
 const PITS = [Vector2(4420,4560),Vector2(5020,5170)]
 const BAR_HEIGHT = 48.0
 const ROPE_START = 6930.0
@@ -58,7 +61,22 @@ const SWING_GAP = Vector2(8200,8410)
 const SWING_GRAB_START = 8080.0
 const SWING_PIVOT = Vector2(8305,GROUND-335)
 const SWING_LENGTH = 210.0
-const END = 8700.0
+const LAST_PIT = Vector2(8890,9050)
+# Each ledge stores the left edge, right edge and elevation above the tunnel.
+const UPPER_STEPS = [
+	Vector3(9110,9250,76), Vector3(9250,9390,154),
+	Vector3(9390,9530,232), Vector3(9530,9670,310),
+	Vector3(9670,9810,388), Vector3(9810,10080,466)
+]
+const DROP_BOX_START = 9930.0
+const DROP_BOX_EDGE = 10101.0
+const LOWER_GATE = 10190.0
+const END = 10690.0
+var upper_step := -1
+var drop_box_x := DROP_BOX_START
+var box_dropped := false
+var box_drop_progress := 0.0
+var lower_gate_open := 0.0
 var swinging := false
 var swing_passed := false
 var friend_swing := -1.0
@@ -87,6 +105,9 @@ const BEAM_HALF_WIDTH = 96.0
 const SENSOR_HOLD = 2.5
 var sensor_charge := 0.0
 const SENSOR_RISE = 82.0
+const RELAY_MIRROR = Vector2(2970,MIRROR_Y-130)
+const DOOR_SENSOR = Vector2(RECEIVER,MIRROR_Y-SENSOR_RISE)
+const RELAY_HALF_LENGTH = 23.0
 
 func mirror_lit() -> bool:
 	return absf(box-BEAM_X) <= BEAM_HALF_WIDTH
@@ -94,12 +115,40 @@ func mirror_lit() -> bool:
 func reflected_direction() -> Vector2:
 	return Vector2.from_angle(2*mirror_angle-PI/2)
 
-func sensor_hit() -> bool:
+func relay_tangent() -> Vector2:
+	var incoming = (RELAY_MIRROR-Vector2(BEAM_X,MIRROR_Y)).normalized()
+	var outgoing = (DOOR_SENSOR-RELAY_MIRROR).normalized()
+	return (incoming+outgoing).normalized()
+
+func reflected_path() -> PackedVector2Array:
+	var start = Vector2(box,MIRROR_Y)
+	var points = PackedVector2Array([start])
 	if not mirror_lit():
-		return false
+		return points
 	var direction = reflected_direction()
-	var to_sensor = Vector2(RECEIVER-box,-SENSOR_RISE)
-	return direction.dot(to_sensor) > 0 and absf(direction.cross(to_sensor)) <= 8
+	var tangent = relay_tangent()
+	var denominator = direction.cross(tangent)
+	if absf(denominator) > .001:
+		var to_relay = RELAY_MIRROR-start
+		var distance = to_relay.cross(tangent)/denominator
+		var along = to_relay.cross(direction)/denominator
+		if distance > 0 and absf(along) <= RELAY_HALF_LENGTH:
+			start += direction*distance
+			points.append(start)
+			direction = direction.reflect(tangent)
+			var to_sensor = DOOR_SENSOR-start
+			if direction.dot(to_sensor) > 0 and absf(direction.cross(to_sensor)) <= 10:
+				points.append(DOOR_SENSOR)
+				return points
+	var length = 1500.0
+	if direction.y > .01:
+		length = minf(length,(GROUND-start.y)/direction.y)
+	points.append(start+direction*length)
+	return points
+
+func sensor_hit() -> bool:
+	var path = reflected_path()
+	return path.size() == 3 and path[-1] == DOOR_SENSOR
 
 var held := false
 var gate := 0.0
@@ -135,6 +184,7 @@ var friend_motion := 0.0
 var friend_face := 1.0
 var font := SystemFont.new()
 var glow := GradientTexture2D.new()
+var low_lamp_housing := StyleBoxFlat.new()
 
 const HERO_IDLE = preload("res://assets/characters/hero-idle.png")
 const JACKET = preload("res://assets/characters/jacket.png")
@@ -177,6 +227,8 @@ void fragment(){
 
 	font.font_names = PackedStringArray(["Malgun Gothic","Apple SD Gothic Neo","Noto Sans CJK KR"])
 	font.font_weight = 600
+	low_lamp_housing.bg_color = PROP_SHADE
+	low_lamp_housing.set_corner_radius_all(5)
 	glow.fill = GradientTexture2D.FILL_RADIAL
 	glow.fill_from = Vector2(.5,.5)
 	glow.fill_to = Vector2(1,.5)
@@ -231,6 +283,11 @@ func _unhandled_key_input(event):
 
 func reset_checkpoint():
 	dropping = 0
+	upper_step = -1
+	box_dropped = false
+	drop_box_x = DROP_BOX_START
+	box_drop_progress = 0
+	lower_gate_open = 0
 	balance_time = 0
 	rope_gate_time = -1
 	swinging = false
@@ -281,7 +338,7 @@ func reset_checkpoint():
 		bottle = GAP
 		box = BEAM_X
 		reflected = true
-		mirror_angle = (PI/2+atan2(-SENSOR_RISE,RECEIVER-box))/2
+		mirror_angle = (PI/2+atan2(RELAY_MIRROR.y-MIRROR_Y,RELAY_MIRROR.x-box))/2
 		gate = 1
 	blink = .65
 	camera = maxf(hero-840,0)
@@ -321,6 +378,38 @@ func follow_slope(prev):
 func on_rope(wx:float) -> bool:
 	return wx >= ROPE_START and wx <= ROPE_END
 
+func update_split_path(dt:float,axis:float,action:bool,previous_altitude:float):
+	if upper_step >= 0:
+		var deck = UPPER_STEPS[upper_step]
+		if upper_step < UPPER_STEPS.size()-1 and hero > deck.y-5:
+			hero = deck.y-5
+			speed = 0
+		if hero < deck.x or hero > deck.y:
+			upper_step = -1
+			lift = 0
+	if upper_step < 0 and lift <= 0:
+		for i in range(UPPER_STEPS.size()-1,-1,-1):
+			var deck = UPPER_STEPS[i]
+			if hero >= deck.x and hero <= deck.y and previous_altitude*ACTOR_SCALE >= deck.z and altitude*ACTOR_SCALE <= deck.z:
+				upper_step = i
+				altitude = deck.z/ACTOR_SCALE
+				lift = 0
+				break
+	if upper_step == UPPER_STEPS.size()-1 and not box_dropped and hero >= drop_box_x-44:
+		if action and axis > 0:
+			push = true
+			drop_box_x = minf(DROP_BOX_EDGE,drop_box_x+dt*120)
+			box_dropped = drop_box_x == DROP_BOX_EDGE
+		hero = drop_box_x-44
+		speed = 0
+	if box_dropped:
+		box_drop_progress = minf(1,box_drop_progress+dt*1.2)
+		if box_drop_progress == 1:
+			lower_gate_open = minf(1,lower_gate_open+dt*1.8)
+	if lower_gate_open < 1 and hero >= LOWER_GATE-42:
+		hero = LOWER_GATE-42
+		speed = 0
+
 func jump_course(prev):
 	if hero > SKY_GAP.x and hero < SKY_GAP.y and altitude == 0:
 		dropping = .001
@@ -335,7 +424,7 @@ func jump_course(prev):
 		if absf(hero-bar) < 42 and feet < BAR_HEIGHT:
 			hero = bar + (42 if prev > bar else -42)
 			speed = 0
-	for pit in PITS:
+	for pit in PITS+[LAST_PIT]:
 		if hero > pit.x and hero < pit.y and altitude == 0:
 			dropping = .001
 			chime(130)
@@ -344,6 +433,20 @@ func jump_course(prev):
 		cleared_bridge = true
 
 func retry_jump():
+	if hero >= LAST_PIT.x and swing_passed:
+		upper_step = -1
+		hero = SWING_GAP.y+105
+		speed = 0
+		altitude = 0
+		lift = 0
+		windup = 0
+		jump_buffer = 0
+		landing = 0
+		dropping = 0
+		camera = hero-645
+		if friend_crossed:
+			friend_x = hero-55
+		return
 	var on_ramp = hero >= SKY_GAP.x
 	var on_rope_section = hero >= ROPE_START
 	var at_spikes = hero >= SPIKES.x and hero <= SPIKES.y
@@ -412,12 +515,13 @@ func advance_jump(dt:float):
 		windup = maxf(0,windup-dt)
 		if windup == 0:
 			lift = 850
-	elif jump_buffer > 0 and altitude == 0 and not push:
+			upper_step = -1
+	elif jump_buffer > 0 and (altitude == 0 or upper_step >= 0) and not push:
 		windup = .075
 		jump_buffer = 0
 		landing = 0
 	jump_buffer = maxf(0,jump_buffer-dt)
-	if altitude > 0 or lift > 0:
+	if upper_step < 0 and (altitude > 0 or lift > 0):
 		lift -= dt*(2050 if lift > 0 else 2540)
 		altitude = maxf(0,altitude+lift*dt)
 		if altitude == 0:
@@ -446,6 +550,7 @@ func step(dt:float,axis:float,action:bool,walking:=false):
 	warmth = minf(1,warmth+dt*.85)
 	miss = maxf(0,miss-dt)
 	blink = maxf(0,blink-dt)
+	var previous_altitude = altitude
 	if not done:
 		advance_jump(dt)
 	else:
@@ -485,7 +590,7 @@ func step(dt:float,axis:float,action:bool,walking:=false):
 				else:
 					hero = minf(hero,box-BOX_STOP)
 				if close and pressed and axis == 0:
-					mirror_spin = .85 if mirror_spin == 0 else 0.0
+					mirror_spin = .58 if mirror_spin == 0 else 0.0
 				mirror_angle = wrapf(mirror_angle+mirror_spin*dt,-PI,PI)
 				var aligned = mirror_spin == 0 and sensor_hit()
 				sensor_charge = minf(SENSOR_HOLD,sensor_charge+dt) if aligned else 0.0
@@ -528,6 +633,7 @@ func step(dt:float,axis:float,action:bool,walking:=false):
 					elif prev >= ROPE_GATE+40 and hero < ROPE_GATE+40:
 						hero = ROPE_GATE+40
 						speed = 0
+				update_split_path(dt,axis,action,previous_altitude)
 				jump_course(prev)
 				if hero > SWING_GAP.x and hero < SWING_GAP.y and altitude == 0:
 					dropping = .001
@@ -560,7 +666,7 @@ func step(dt:float,axis:float,action:bool,walking:=false):
 		elif met and absf(hero-friend_x)>12:
 			friend_face = signf(hero-friend_x)
 		friend_rig.advance(dt,absf(friend_x-old_friend)*(-1 if pulling_box else 1),0,push,false)
-		friend_assist = move_toward(friend_assist,1 if push else 0,dt*7)
+		friend_assist = move_toward(friend_assist,1 if push and upper_step < 0 else 0,dt*7)
 		friend_stride += absf(friend_x-old_friend)*.045
 		friend_motion = move_toward(friend_motion,1 if old_friend != friend_x else 0,dt*10)
 	else:
@@ -604,7 +710,8 @@ func braced_arm(shoulder:Vector2,target:Vector2,upper_length:=42.0,lower_length:
 	return PackedVector2Array([elbow,shoulder+direction*distance])
 
 func draw_hero():
-	var p = motion.pose(clock,effort,windup,landing,altitude,lift)
+	var pose_altitude = 0.0 if upper_step >= 0 else altitude
+	var p = motion.pose(clock,effort,windup,landing,pose_altitude,lift)
 	var origin = Vector2(hero-camera,surface_y(hero)-altitude*ACTOR_SCALE+2300*dropping*dropping)
 	var scale_xy = Vector2(face,1)*ACTOR_SCALE
 	halo(origin.x,surface_y(hero),(144+altitude*.32)*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58-altitude*.0024))
@@ -622,13 +729,13 @@ func draw_hero():
 	var brace = smoothstep(0,1,effort)
 	var tilt = clampf((p[7].x-hip.x)*.006,-.1,.18)+brace*(-.32 if pulling_box else .14)
 	var neck = hip+Vector2(0,-57).rotated(tilt)
-	var jump = 1.0 if altitude>0 or windup>0 else landing/.32
+	var jump = 1.0 if pose_altitude>0 or windup>0 else landing/.32
 	var pocket = (1-motion.weight)*(1-brace)*(1-jump)
 	for leg in [1,4]:
 		var shade = Color("141417") if leg==1 else Color("29282b")
 		var ankle = p[leg+1]
 		var toe = p[leg+2]
-		if altitude == 0:
+		if pose_altitude == 0:
 			ankle.y = minf(ankle.y,-7)
 			toe.y = minf(toe.y,-4)
 		line(hip,p[leg],19,shade)
@@ -677,7 +784,8 @@ const FRIEND_ANCHORS = [221,571,923,215,580,928]
 
 func follow_friend(goal:float,dt:float):
 	if friend_crossed:
-		friend_x = move_toward(friend_x,goal,dt*430)
+		var destination = minf(goal,LOWER_GATE-64) if lower_gate_open < 1 else goal
+		friend_x = move_toward(friend_x,destination,dt*430)
 		return
 	if friend_x <= ROPE_GATE_STOP and rope_gate_clearance() < 116:
 		goal = minf(goal,ROPE_GATE_STOP)
@@ -721,7 +829,7 @@ func draw_friend():
 	var direction = friend_face
 	halo(friend_x-camera,surface_y(friend_x),144*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58))
 	var hop = 0.0
-	for center in [3610,4490,5095,5410,6170,7795]:
+	for center in [3610,4490,5095,5410,6170,7795,8650,8970,10360]:
 		hop = maxf(hop,95*(1-pow((friend_x-center)/150.0,2)))
 	draw_set_transform(Vector2(friend_x-camera,surface_y(friend_x)-maxf(hop,friend_air)),0,Vector2(direction,1)*scale_px)
 	var dst = Rect2(left-FRIEND_ANCHORS[frame],-feet,390,656)
@@ -783,7 +891,8 @@ func lamp(wx,on):
 	var x = 0
 	draw_set_transform(Vector2(wx-camera,GROUND*(1-LAMP_SCALE)),0,Vector2.ONE*LAMP_SCALE)
 	var y = GROUND-390
-	var steel = Color.BLACK
+	var steel = PROP_SHADE
+	var rim = Color("73674b") if on else PROP_EDGE
 	draw_rect(Rect2(x-6,y,12,390),steel)
 	draw_rect(Rect2(x-14,GROUND-54,28,54),steel)
 	draw_rect(Rect2(x-23,GROUND-12,46,12),steel)
@@ -792,6 +901,7 @@ func lamp(wx,on):
 	for s in [-1,1]:
 		line(Vector2(x+s*32,y-60),Vector2(x+s*19,y),6,steel)
 	line(Vector2(x-23,y),Vector2(x+23,y),9,steel)
+	draw_line(Vector2(x-22,y),Vector2(x+22,y),rim,2,true)
 	if on:
 		var bloom = 0.0
 		if resting_at == wx:
@@ -805,6 +915,21 @@ func lamp(wx,on):
 		halo(x,GROUND,490,78,Color(1,.91,.65,.38))
 		draw_circle(Vector2(x,y-30),19,Color("fffde0"))
 	draw_set_transform(Vector2.ZERO)
+
+func checkpoint_lantern(wx:float,on:bool):
+	var x = wx-camera
+	var floor_y = surface_y(wx)
+	var bulb = Vector2(x,floor_y-48)
+	if on:
+		var pulse = smoothstep(0,1,warmth) if resting_at == wx else 0.0
+		halo(x,floor_y-24,310+150*pulse,172,Color(1,.79,.44,.46+.22*pulse))
+		halo(bulb.x,bulb.y,95,95,Color(1,.90,.59,.86))
+	draw_rect(Rect2(x-9,floor_y-35,18,34),PROP_SHADE)
+	draw_rect(Rect2(x-16,floor_y-6,32,6),PROP_SHADE)
+	draw_style_box(low_lamp_housing,Rect2(x-17,bulb.y-16,34,33))
+	var glass = Color("fff0b3") if on else Color("3c494a")
+	draw_rect(Rect2(x-11,bulb.y-9,22,17),glass)
+	draw_line(Vector2(x-11,bulb.y+9),Vector2(x+11,bulb.y+9),PROP_EDGE,2,true)
 
 func path_segment(left:float,right:float):
 	if left > camera+1920 or right < camera:
@@ -859,9 +984,9 @@ func puzzle():
 	draw_rope(ROPE_START,ROPE_END)
 	var gate_x = ROPE_GATE-camera
 	var bottom = GROUND-rope_gate_clearance()
-	line(Vector2(gate_x,GROUND-338),Vector2(gate_x,bottom-108),6,Color.BLACK)
-	line(Vector2(gate_x-40,GROUND-338),Vector2(gate_x+40,GROUND-338),10,Color.BLACK)
-	draw_rect(Rect2(gate_x-23,bottom-108,46,108),Color.BLACK)
+	line(Vector2(gate_x,GROUND-338),Vector2(gate_x,bottom-108),6,PROP_SHADE)
+	line(Vector2(gate_x-40,GROUND-338),Vector2(gate_x+40,GROUND-338),10,PROP_SHADE)
+	draw_rect(Rect2(gate_x-23,bottom-108,46,108),PROP_SHADE)
 	halo(gate_x,bottom-13,67,54,Color(1,.8,.49,.52))
 	path_segment(ROPE_END,SWING_GAP.x)
 	var spikes_x = SPIKES.x-camera
@@ -870,21 +995,25 @@ func puzzle():
 		var tooth = spikes_x+i*26
 		draw_colored_polygon(PackedVector2Array([
 			Vector2(tooth,GROUND),Vector2(tooth+13,GROUND-SPIKE_HEIGHT),
-			Vector2(tooth+26,GROUND)]),Color.BLACK)
+			Vector2(tooth+26,GROUND)]),PROP_SHADE)
 	gap_lips(SWING_GAP.x,SWING_GAP.y)
-	path_segment(SWING_GAP.y,END+1600)
+	path_segment(SWING_GAP.y,LAST_PIT.x)
+	gap_lips(LAST_PIT.x,LAST_PIT.y)
+	path_segment(LAST_PIT.y,END+1600)
 	var pivot = SWING_PIVOT-Vector2(camera,0)
 	var grip = swing_grip()-Vector2(camera,0)
-	line(pivot,pivot+Vector2(-88,0),12,Color.BLACK)
+	line(pivot,pivot+Vector2(-88,0),12,PROP_SHADE)
 	line(pivot,grip,6,Color("a49a7e"))
-	draw_circle(pivot,12,Color.BLACK)
-	line(grip+Vector2(-14,0),grip+Vector2(14,0),8,Color.BLACK)
+	draw_circle(pivot,12,PROP_SHADE)
+	line(grip+Vector2(-14,0),grip+Vector2(14,0),8,PROP_SHADE)
 	gap_lips(SKY_GAP.x,SKY_GAP.y)
 	draw_set_transform(Vector2(bottle-camera,GROUND+fall*172*height),0,Vector2((1+fall)*PROP_SCALE,height))
-	draw_rect(Rect2(-32,-105,64,105),Color.BLACK)
-	draw_circle(Vector2(0,-105),32,Color.BLACK)
-	draw_rect(Rect2(-13,-161,26,56),Color.BLACK)
-	draw_rect(Rect2(-17,-172,34,14),Color.BLACK)
+	draw_rect(Rect2(-32,-105,64,105),PROP_SHADE)
+	draw_circle(Vector2(0,-105),32,PROP_SHADE)
+	draw_rect(Rect2(-13,-161,26,56),PROP_SHADE)
+	draw_rect(Rect2(-17,-172,34,14),PROP_SHADE)
+	draw_arc(Vector2(0,-105),30,PI+.3,PI*1.47,20,PROP_EDGE,3,true)
+	draw_line(Vector2(-12,-166),Vector2(12,-166),PROP_EDGE,2,true)
 	draw_set_transform(Vector2.ZERO)
 
 func draw_walkway(left:float,right:float):
@@ -919,67 +1048,135 @@ func draw_rope(left:float,right:float):
 	for i in 33:
 		var wx = lerpf(left,right,i/32.0)
 		points.append(Vector2(wx-camera,surface_y(wx)))
-	draw_polyline(points,Color.BLACK,9,true)
+	draw_polyline(points,PROP_SHADE,9,true)
 	draw_polyline(points,Color("b0a487"),2,true)
 	for anchor in [points[0],points[-1]]:
-		line(anchor+Vector2.DOWN*27,anchor+Vector2.UP*16,10,Color.BLACK)
+		line(anchor+Vector2.DOWN*27,anchor+Vector2.UP*16,10,PROP_SHADE)
 		draw_circle(anchor,8,Color("b0a487"))
 
 func mirror_puzzle():
 	var x = box-camera
 	var source = BEAM_X-camera
 	var center = Vector2(0,-420*.78)
-	var black = Color.BLACK
+	var black = PROP_SHADE
 	var light = Color("fffde0")
 	var beam_end = Vector2(x if mirror_lit() else source,MIRROR_Y if mirror_lit() else GROUND)
-	var rays = PackedVector2Array([Vector2(beam_end.x,0),beam_end])
-	var sensor = Vector2(RECEIVER-camera,MIRROR_Y-SENSOR_RISE)
+	var door_x = RECEIVER-camera
 	draw_rect(Rect2(source-BEAM_HALF_WIDTH,0,BEAM_HALF_WIDTH*2,GROUND),Color(1,.95,.7,.042))
-	if mirror_lit():
-		var direction = reflected_direction()
-		var ray_length = 1500.0
-		if direction.y > .01:
-			ray_length = minf(ray_length,(GROUND-MIRROR_Y)/direction.y)
-		rays.append(sensor if sensor_hit() else beam_end+direction*ray_length)
 	var opening = smoothstep(0,1,gate)
 	for i in range(-2,3):
-		draw_rect(Rect2(sensor.x+i*16-5,MIRROR_Y-205*opening,10,GROUND-MIRROR_Y),black)
-	draw_rect(Rect2(sensor.x-45,GROUND-205*opening-12,90,12),black)
-	draw_rect(Rect2(sensor.x-55,MIRROR_Y-17,110,34),black)
-	draw_circle(sensor,34,black)
+		draw_rect(Rect2(door_x+i*16-5,MIRROR_Y-205*opening,10,GROUND-MIRROR_Y),black)
+	draw_rect(Rect2(door_x-45,GROUND-205*opening-12,90,12),black)
+	draw_rect(Rect2(door_x-55,MIRROR_Y-17,110,34),black)
+	var beam_top = Vector2(beam_end.x,0)
+	draw_line(beam_top,beam_end,Color(1,.95,.7,.22),30,true)
+	draw_line(beam_top,beam_end,light,6,true)
+	var relay = RELAY_MIRROR-Vector2(camera,0)
+	var relay_edge = relay_tangent()*RELAY_HALF_LENGTH
+	line(relay-relay_edge,relay+relay_edge,12,PROP_SHADE)
+	draw_line(relay-relay_edge+Vector2.UP*3,relay+relay_edge+Vector2.UP*3,PROP_EDGE,3,true)
+	var sensor = DOOR_SENSOR-Vector2(camera,0)
+	draw_circle(sensor,27,black)
+	draw_arc(sensor,27,0,TAU,44,PROP_EDGE,3,true)
+	var path = reflected_path()
+	if path.size() > 1:
+		for i in path.size():
+			path[i].x -= camera
+		draw_polyline(path,Color(1,.95,.7,.20),21,true)
+		draw_polyline(path,light,4,true)
+	if sensor_hit():
+		halo(sensor.x,sensor.y,105,105,Color(1,.88,.55,.75))
+		draw_circle(sensor,10,light)
 	if sensor_charge > 0:
-		draw_arc(sensor,43,-PI/2,-PI/2+TAU*sensor_charge/SENSOR_HOLD,48,light,4,true)
-	if reflected:
-		halo(sensor.x,sensor.y,145,145,Color(1,.88,.55,.9))
-		draw_circle(sensor,14,light)
-	draw_polyline(rays,Color(1,.95,.7,.22),30,true)
-	draw_polyline(rays,light,6,true)
+		draw_arc(sensor,34,-PI/2,-PI/2+TAU*sensor_charge/SENSOR_HOLD,48,light,4,true)
 	halo(beam_end.x,beam_end.y,180,180,Color(1,.97,.73,.85))
 	# The mirror stays on its stand while the crate sinks into the path.
 	draw_set_transform(Vector2(x,GROUND),0,Vector2.ONE*PROP_SCALE)
 	draw_rect(Rect2(-5,center.y,10,-center.y),black)
 	var offset = Vector2.from_angle(mirror_angle)*73
 	line(center-offset,center+offset,15,black)
+	draw_line(center-offset+Vector2.UP*4,center+offset+Vector2.UP*4,PROP_EDGE,3,true)
 	draw_circle(center,13,black)
 	draw_rect(Rect2((source-x)/PROP_SCALE-85,0,170,10),black)
 	var top = -130*(1-gate)
-	draw_rect(Rect2(-70,top,140,130),black)
+	draw_rect(Rect2(-70,top,140,130),PROP_WOOD)
+	draw_line(Vector2(-70,top+2),Vector2(70,top+2),PROP_EDGE,3,true)
 	for side in [-1,1]:
 		draw_rect(Rect2(-77,top+12 if side == -1 else top+102,154,16),black)
 	draw_set_transform(Vector2.ZERO)
 
 
+func draw_split_path():
+	if camera+1920 < UPPER_STEPS[0].x:
+		return
+	# A single terraced rock face with a recessed passage at its foot.
+	var ridge = PackedVector2Array()
+	for step in UPPER_STEPS:
+		var left = step.x-camera
+		var right = step.y-camera
+		var top = GROUND-step.z
+		ridge.append(Vector2(left,top+28))
+		ridge.append(Vector2(left+9,top))
+		ridge.append(Vector2(right-16,top))
+		ridge.append(Vector2(right,top-8))
+	var rock = ridge.duplicate()
+	var edge = UPPER_STEPS[-1].y-camera
+	rock.append(Vector2(edge-12,GROUND-288))
+	rock.append(Vector2(edge,GROUND-170))
+	rock.append(Vector2(edge-8,GROUND))
+	rock.append(Vector2(UPPER_STEPS[0].x-camera,GROUND))
+	draw_colored_polygon(rock,Color("182b30"))
+	for i in UPPER_STEPS.size():
+		var step = UPPER_STEPS[i]
+		var start = Vector2(step.x-camera,GROUND-step.z)
+		var width = step.y-step.x
+		var facet = PackedVector2Array([start+Vector2(1,29),start+Vector2(10,5),
+			start+Vector2(width-6,5),start+Vector2(width*.61,47),
+			start+Vector2(width*.22,66)])
+		draw_colored_polygon(facet,Color("253e40") if i%2 else Color("22373b"))
+		for j in range(16,int(width)-12,7):
+			var grass = start+Vector2(j,0)
+			draw_line(grass,grass+Vector2(4,-7-5*sin(j+i)),Color("354f46"),3,true)
+	draw_polyline(ridge,Color("416052"),8,true)
+	draw_polyline(ridge,Color("81947b"),2,true)
+	var tunnel = PackedVector2Array()
+	for i in 45:
+		var wx = lerpf(9250,UPPER_STEPS[-1].y-8,i/44.0)
+		tunnel.append(Vector2(wx-camera,GROUND-121-22*sin(PI*i/44.0)-4*sin(i*1.7)))
+	tunnel.append(Vector2(edge-8,GROUND))
+	tunnel.append(Vector2(9250-camera,GROUND))
+	draw_colored_polygon(tunnel,Color("0d1d23"))
+	for wx in [9370,9660,9950]:
+		halo(wx-camera,GROUND-64,270,165,Color(.58,.76,.74,.22))
+	draw_line(Vector2(9110-camera,GROUND),Vector2(edge,GROUND),PROP_EDGE,5,true)
+	var plate = Vector2(DROP_BOX_EDGE-camera,GROUND)
+	draw_rect(Rect2(plate.x-26,plate.y-6,52,6),PROP_EDGE)
+	var box_y = lerpf(GROUND-UPPER_STEPS[-1].z,GROUND-6,box_drop_progress*box_drop_progress)
+	var box_x = drop_box_x-camera
+	draw_rect(Rect2(box_x-20,box_y-33,40,33),PROP_WOOD)
+	draw_rect(Rect2(box_x-20,box_y-33,40,33),PROP_EDGE,false,3)
+	if box_drop_progress == 1:
+		halo(plate.x,plate.y,92,30,Color(1,.83,.48,.60))
+	var gate_x = LOWER_GATE-camera
+	var gate_bottom = GROUND-175*lower_gate_open
+	for i in range(-2,3):
+		draw_rect(Rect2(gate_x+i*13-4,gate_bottom-150,8,150),PROP_SHADE)
+	draw_rect(Rect2(gate_x-35,gate_bottom-8,70,8),PROP_EDGE)
+
 func draw_crossing():
+	draw_split_path()
 	var base = Vector2(BRIDGE-camera,GROUND)
 	if bridge < 1:
 		gap_lips(BRIDGE,BRIDGE+340)
 	var tip = base+Vector2.RIGHT.rotated(-PI*.48*(1-bridge))*340
-	line(base,tip,23,Color.BLACK)
+	line(base,tip,23,PROP_WOOD)
+	draw_line(base+Vector2.UP*7,tip+Vector2.UP*7,PROP_EDGE,3,true)
 	var wheel = base+Vector2(-58,-104)
-	line(wheel,wheel+Vector2(0,104),14,Color.BLACK)
-	draw_arc(wheel,42,0,TAU,48,Color.BLACK,10,true)
+	line(wheel,wheel+Vector2(0,104),14,PROP_SHADE)
+	draw_arc(wheel,42,0,TAU,48,PROP_SHADE,10,true)
+	draw_arc(wheel,44,PI,TAU,24,PROP_EDGE,2,true)
 	for i in 6:
-		line(wheel,wheel+Vector2.from_angle(i*PI/3+bridge*TAU)*42,7,Color.BLACK)
+		line(wheel,wheel+Vector2.from_angle(i*PI/3+bridge*TAU)*42,7,PROP_SHADE)
 	if bridge < 1:
 		draw_arc(wheel,54,-PI/2,-PI/2+bridge*TAU,60,Color("fff1be"),5,true)
 	for bar in HURDLES:
@@ -988,19 +1185,19 @@ func draw_crossing():
 		halo(bx,floor_y-38,165,140,Color(.84,.94,1,.25))
 		var base_pt = Vector2(bx,floor_y)
 		var peak = base_pt+Vector2(-11,-BAR_HEIGHT)
-		line(base_pt+Vector2(-38,-4),peak,16,Color.BLACK)
-		line(peak,base_pt+Vector2(36,-6),15,Color.BLACK)
-		line(peak+Vector2(10,12),peak+Vector2(36,2),7,Color.BLACK)
+		line(base_pt+Vector2(-38,-4),peak,16,PROP_WOOD)
+		line(peak,base_pt+Vector2(36,-6),15,PROP_WOOD)
+		line(peak+Vector2(10,12),peak+Vector2(36,2),7,PROP_SHADE)
 	var x = LOCK-camera
 	var target = Vector2(x,surface_y(LOCK)-380)
 	var spark = target+Vector2(0 if unlocked else light_offset(),0)
-	line(target-Vector2(155,0),target+Vector2(155,0),8,Color.BLACK)
-	draw_arc(target,48,0,TAU,64,Color.BLACK,12,true)
+	line(target-Vector2(155,0),target+Vector2(155,0),8,PROP_SHADE)
+	draw_arc(target,48,0,TAU,64,PROP_SHADE,12,true)
 	halo(spark.x,spark.y,148,148,Color(1,.88,.5,.88))
 	draw_circle(spark,13,Color("fff9d8"))
 	for i in range(-2,3):
-		draw_rect(Rect2(x+i*19-6,surface_y(LOCK)-280*(1-door_lift),12,280*(1-door_lift)),Color.BLACK)
-	draw_rect(Rect2(x-55,surface_y(LOCK)-280*(1-door_lift),110,15),Color.BLACK)
+		draw_rect(Rect2(x+i*19-6,surface_y(LOCK)-280*(1-door_lift),12,280*(1-door_lift)),PROP_SHADE)
+	draw_rect(Rect2(x-55,surface_y(LOCK)-280*(1-door_lift),110,15),PROP_SHADE)
 
 func caption(msg,x,y,size,color):
 	var w = font.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
@@ -1043,7 +1240,7 @@ func _draw():
 		actor.visible = false
 		draw_vista()
 		return
-	draw_texture_rect(SKY,Rect2(-124-camera*.08,-5,2550,1080),false,Color("d8d9e1"))
+	draw_texture_rect(SKY,Rect2(-124-minf(camera*.08,506),-5,2550,1080),false,Color("d8d9e1"))
 	halo(840+sin(clock*.18)*180,695,2330,360,Color(1,.98,.91,.49))
 	# Keep the near trees at the ends of the walk, clear of the central skyline.
 	var edge = TREES.get_width()*.24
@@ -1072,7 +1269,7 @@ func _draw():
 	lamp(212,met or blink<.32)
 	lamp(977,met and (saved or blink<.32))
 	mirror_puzzle()
-	lamp(LAMP_X,saved and blink<.32)
+	checkpoint_lantern(LAMP_X,saved and blink<.32)
 	lamp(END+75,done)
 	draw_friend()
 	draw_hero()
@@ -1099,7 +1296,7 @@ func _draw():
 		msg = "E  +  →    길게 눌러 병 밀기"
 	if filled and fall == 1:
 		if not reflected:
-			msg = "빛을 유지해 센서 채우기" if sensor_charge > 0 else "E + ← / →   상자 옮기기     E 단독   회전 시작·멈춤"
+			msg = "센서에 빛 유지하기" if sensor_charge > 0 else "E + ← / →   상자 옮기기     E 단독   회전 시작·멈춤"
 		else:
 			msg = "→    열린 문을 지나 가로등으로"
 	if saved:
@@ -1132,6 +1329,22 @@ func _draw():
 		msg = "Space   반대편 발판 위에서 놓기" if hero >= SWING_GAP.y else "← / →   스윙하며 반대편 발판까지"
 	elif hero >= SWING_GRAB_START and hero <= SWING_GAP.x:
 		msg = "E를 누르고 다가가 로프 잡기"
+	if swing_passed and hero >= SWING_GAP.y:
+		if hero < HURDLES[2]+42:
+			msg = "Space   쓰러진 나뭇가지 넘기"
+		elif hero < LAST_PIT.y:
+			msg = "Space   구덩이 건너기"
+		elif lower_gate_open < 1:
+			if box_dropped:
+				msg = "→    아래 통로가 열리는 중"
+			elif upper_step == UPPER_STEPS.size()-1:
+				msg = "E + →   상자를 끝까지 밀기"
+			else:
+				msg = "Space   바위 턱을 차례로 올라가기"
+		elif hero < HURDLES[3]+42:
+			msg = "Space   마지막 나뭇가지 넘기"
+		else:
+			msg = "→    마지막 가로등으로"
 	if hero >= END and not friend_crossed:
 		msg = "친구가 건너오는 중"
 	if dropping > 0:

@@ -170,7 +170,7 @@ func check():
 	assert(game.reflected_direction().x < -.99)
 	game.step(1.0/60,0,false)
 	game.step(1.0/60,0,true)
-	for i in 470:
+	for i in 680:
 		game.step(1.0/60,0,false)
 	assert(game.mirror_spin > 0 and not game.reflected and not game.mirror_lit())
 	for i in 55:
@@ -182,11 +182,11 @@ func check():
 	snapshot("pull")
 	walk(game,1,false)
 	assert(not game.pulling_box)
-	for i in 450:
+	for i in 680:
 		if game.sensor_hit():
 			break
 		game.step(1.0/60,0,false)
-	assert(game.sensor_hit() and game.sensor_charge == 0)
+	assert(game.reflected_path().size() == 3 and game.sensor_hit() and game.sensor_charge == 0)
 	game.step(1.0/60,0,true)
 	assert(game.sensor_charge > 0 and not game.reflected)
 	for i in 155:
@@ -303,6 +303,41 @@ func check():
 			saw_friend_on_rope = true
 	assert(saw_friend_on_rope and game.friend_crossed)
 	assert(game.swing_passed and not game.swinging)
+	assert(game.hero == game.HURDLES[2]-42)
+	jump(game)
+	run_to(game,game.LAST_PIT.x+8)
+	assert(game.dropping > 0)
+	walk(game,27,false)
+	assert(game.swing_passed and game.friend_crossed and game.hero == game.SWING_GAP.y+105)
+	run_to(game,game.HURDLES[2]-42)
+	jump(game)
+	run_to(game,game.LAST_PIT.x-68)
+	jump(game)
+	run_to(game,game.LOWER_GATE-42)
+	assert(game.lower_gate_open == 0 and game.upper_step < 0)
+	for i in 240:
+		if game.hero <= 9092:
+			break
+		game.step(1.0/60,-1,false)
+	for i in 12:
+		game.step(1.0/60,0,false)
+	for step_index in game.UPPER_STEPS.size():
+		jump(game)
+		run_to(game,game.UPPER_STEPS[step_index].x+40)
+		for i in 48:
+			game.step(1.0/60,0,false)
+		assert(game.upper_step == step_index,str(game.hero)+" step "+str(game.upper_step))
+	await process_frame
+	await process_frame
+	snapshot("upper-steps")
+	assert(game.drop_box_x == game.DROP_BOX_START)
+	walk(game,130,true)
+	assert(game.box_dropped and game.drop_box_x == game.DROP_BOX_EDGE)
+	walk(game,85,false)
+	assert(game.lower_gate_open == 1)
+	run_to(game,game.HURDLES[3]-42)
+	jump(game)
+	walk(game,200,false)
 	assert(game.warmth == 1)
 	assert(game.done and game.filled and game.fall == 1)
 	await process_frame
