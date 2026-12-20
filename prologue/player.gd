@@ -11,16 +11,41 @@ const INTRO = [
 const DURATIONS = [3.5, 3.2, 3.5, 3.5, 3.5, 3.3]
 
 const FADE_TIME = 0.58
-const GAME = "res://spring.tscn"
+const GAME = "res://game/spring.tscn"
+@export_range(1,2) var cookie_version := 2
 @export var ending: Array[Texture2D] = []
 @onready var cuts = INTRO if ending.is_empty() else ending
 
+var title: Node2D
+var starting := false
+var cookie: Node2D
 var index := 0
 var elapsed := 0.0
 var requested := 0
 var hint_time := 0.0
 
+var audio = preload("res://game/game_audio.gd").new()
+
+const SHOT_AUDIO = ["alarm","alarm","sigh","message","clothes",""]
+
 func _ready():
+	add_child(audio)
+	if not ending.is_empty():
+		for version in [1,2]:
+			if ("--preview-cookie="+str(version)) in OS.get_cmdline_user_args():
+				cookie_version = version
+				index = cuts.size()-1
+				$SpaceHint.hide()
+				start_cookie()
+				return
+	if ending.is_empty():
+		audio.cue("wind",-3.,.8)
+		title = preload("res://prologue/title.gd").new()
+		add_child(title)
+		move_child(title,$FilmGrain.get_index())
+		$SpaceHint.hide()
+	else:
+		audio.cue("ending",0.,1.4)
 	$Current.texture = cuts[0]
 	if not ending.is_empty():
 		$Black.color = Color(.77,.76,.74)
@@ -30,6 +55,18 @@ func _ready():
 		$SpaceHint.add_theme_color_override("font_outline_color", Color(0,0,0,.52))
 
 func _process(delta):
+	if title:
+		if not starting:
+			return
+		elapsed += delta
+		title.modulate.a = 1.-smoothstep(0.,.9,elapsed)
+		if elapsed >= .9:
+			title.queue_free()
+			title = null
+			elapsed = 0.
+			$SpaceHint.show()
+			audio.cue("alarm",0.,.25)
+		return
 	elapsed += delta
 	hint_time += delta
 	$SpaceHint.modulate.a = .78 + .22*cos(hint_time*TAU/2.4)
@@ -49,8 +86,12 @@ func _process(delta):
 			$SpaceHint.modulate.a *= entrance
 		if index == cuts.size()-1:
 			$SpaceHint.hide()
-			if elapsed >= FADE_TIME:
-				set_process(false)
+			if elapsed-delta < 2.4 and elapsed >= 2.4:
+				audio.fade("ending",1.45)
+				$Black.color = Color.BLACK
+			$Current.modulate.a = 1.-smoothstep(2.65,3.95,elapsed)
+			if elapsed >= 4.2:
+				start_cookie()
 			return
 	if not ending.is_empty() and index == 0 and elapsed < 1.25:
 		return
@@ -61,6 +102,9 @@ func _process(delta):
 		next_cut()
 
 func _unhandled_key_input(event):
+	if not ending.is_empty() and index >= cuts.size()-1:
+		get_viewport().set_input_as_handled()
+		return
 	if ending.is_empty() and event.keycode == KEY_P and event.pressed and not event.echo:
 		get_viewport().set_input_as_handled()
 		var tree = get_tree()
@@ -69,9 +113,22 @@ func _unhandled_key_input(event):
 		return
 	if event.keycode == KEY_SPACE and event.pressed and not event.echo:
 		get_viewport().set_input_as_handled()
+		if title:
+			starting = true
+			return
 		requested = mini(cuts.size(), maxi(index, requested) + 1)
 
 func next_cut():
+	if ending.is_empty() and index < SHOT_AUDIO.size():
+		var old = SHOT_AUDIO[index]
+		var next = SHOT_AUDIO[index+1] if index+1 < SHOT_AUDIO.size() else ""
+		if old != next:
+			if old != "":
+				audio.fade(old)
+			if next != "":
+				audio.cue(next)
+		if index == cuts.size()-1:
+			audio.fade("wind",FADE_TIME)
 	index += 1
 	elapsed = 0.0
 	if index == cuts.size():
@@ -79,3 +136,17 @@ func next_cut():
 	$Previous.texture = $Current.texture
 	$Previous.modulate.a = 1.0
 	$Current.texture = cuts[index]
+
+func start_cookie():
+	set_process(false)
+	audio.cue("alarm",0.,.12,2.8)
+	audio.cue("suspense",-3.,2.5)
+	$Black.color = Color.BLACK
+	$Current.hide()
+	$Previous.hide()
+	if cookie_version == 1:
+		cookie = preload("res://epilouge/cookie.gd").new()
+	else:
+		cookie = preload("res://epilouge/home_cookie.gd").new()
+	add_child(cookie)
+	move_child(cookie,$FilmGrain.get_index())
