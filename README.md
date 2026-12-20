@@ -1,3 +1,7 @@
+[▶ 천원의 히어로 웹에서 바로 플레이](https://cheonwon-hero-c05.stunninghippo32.chatgpt.site)
+
+PC Chrome 권장 · 첫 로딩 약 80MB · Space로 시작
+
 **[▶ 게임 플레이용 프로젝트 다운로드 (ZIP)](https://github.com/Codex-Community-Korea/C05-cheonwon-haksik/archive/refs/heads/main.zip)** · [Godot 4.5.1 다운로드](https://godotengine.org/download/archive/4.5.1-stable/) · [학년별 공략](docs/PLAYTHROUGH.md) · [Codex 활용 기록](docs/CODEX_LOG.md)
 
 # 천원의 히어로
