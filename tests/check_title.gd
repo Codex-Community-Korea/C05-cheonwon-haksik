@@ -10,7 +10,9 @@ func check():
 	scene.set_process(false)
 	scene._process(15.)
 	assert(scene.title and scene.index == 0 and scene.elapsed == 0.)
-	assert(not scene.audio.voices.has("alarm") and not scene.get_node("SpaceHint").visible)
+	assert(scene.audio.voices.keys() == ["game_start"] and not scene.get_node("SpaceHint").visible)
+	var music = scene.audio.voices.game_start
+	assert(music.playing and music.stream.loop)
 	await process_frame
 	await process_frame
 	if DisplayServer.get_name() != "headless":
@@ -21,7 +23,10 @@ func check():
 	root.push_input(key)
 	scene._process(.4)
 	root.push_input(key)
+	await create_timer(.95).timeout
+	assert(not is_instance_valid(music))
 	scene._process(.55)
+	assert(scene.audio.voices.wind.playing)
 	assert(not scene.title and scene.index == 0 and scene.requested == 0)
 	assert(scene.audio.voices.alarm.playing and scene.get_node("SpaceHint").visible)
 	key.echo = true

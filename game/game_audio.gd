@@ -2,6 +2,7 @@ extends Node
 
 # Gain in dB, leading silence to skip, optional length before fading out.
 const CUES = {
+	"game_start": [preload("res://assets/audio/game_start.mp3"), -9., 0., 0.],
 	"door": [preload("res://assets/audio/door.mp3"), -6., .43, 2.1],
 	"wind": [preload("res://assets/audio/wind.mp3"), -21., 0., 0.],
 	"alarm": [preload("res://assets/audio/alarm.mp3"), 6., .31, 0.],
