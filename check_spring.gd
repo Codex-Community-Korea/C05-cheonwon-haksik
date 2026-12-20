@@ -65,7 +65,7 @@ func check():
 	for i in 200:
 		game._physics_process(1.0/60)
 	assert(not game.overlay.visible)
-	assert(is_equal_approx(game.hero,212-(game.POST-game.departure_hero)))
+	assert(is_equal_approx(game.hero,game.START_HERO))
 	# Restore the normal starting position for the existing spring play tests.
 	game.hero = 340
 	game.friend_x = game.hero-game.FOLLOW_GAP
@@ -156,7 +156,7 @@ func check():
 	await process_frame
 	snapshot("push")
 	game.reset_checkpoint()
-	assert(game.met and not game.filled and game.bottle == 1640 and game.hero == 212)
+	assert(game.met and not game.filled and game.bottle == 1640 and game.hero == game.START_LAMP)
 	walk(game,750,true)
 	assert(game.box > game.BEAM_X+game.BEAM_HALF_WIDTH and not game.reflected and not game.done)
 	game.reset_checkpoint()
@@ -340,10 +340,31 @@ func check():
 	jump(game)
 	walk(game,200,false)
 	assert(game.warmth == 1)
+	assert(game.hero == game.END and not game.done)
+	game.step(1.0/60,0,true)
 	assert(game.done and game.filled and game.fall == 1)
 	await process_frame
 	await process_frame
 	snapshot("finish")
+	assert(game.hero-game.camera > 1450)
+	for i in 217:
+		game._physics_process(1.0/60)
+	await process_frame
+	await process_frame
+	var screen_x = game.hero-game.camera
+	game._physics_process(1.0/60)
+	assert(game.phase == game.Phase.LIBRARY)
+	assert(is_equal_approx(game.hero,screen_x))
+	assert(game.hero == game.START_HERO and game.friend_x == game.START_HERO-game.FOLLOW_GAP)
+	for i in 260:
+		game._physics_process(1.0/60)
+	assert(not game.overlay.visible)
+	for i in 90:
+		game.advance_library(1.0/60,1)
+	assert(game.hero > screen_x+300 and game.friend_x < game.hero)
+	await process_frame
+	await process_frame
+	snapshot("library")
 	await create_timer(1.1).timeout
 	game.queue_free()
 	await process_frame

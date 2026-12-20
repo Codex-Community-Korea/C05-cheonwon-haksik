@@ -76,3 +76,18 @@ func pose(clock, effort, windup, landing, altitude, lift):
 			shove[leg+2] = toe
 		p = blend(p,shove,smoothstep(0,1,effort))
 	return p
+
+func slide_pose(joints:PackedVector2Array, weight:float, remaining:float):
+	var recover = 1.-smoothstep(.08,.34,remaining)
+	var hip = Vector2(0,-16-29*recover)
+	joints[0] = joints[0].lerp(hip,weight)
+	for leg in [1,4]:
+		var reach = 72. if leg == 1 else 32.
+		var ankle = Vector2(lerpf(reach,18 if leg == 1 else -17,recover),-8)
+		var delta = ankle-hip
+		var bend = sqrt(maxf(0,37*37-delta.length_squared()*.25))
+		var knee = hip.lerp(ankle,.5)+delta.normalized().orthogonal()*bend
+		var toe = ankle+Vector2(16,lerpf(-9,4,recover) if leg == 1 else 4)
+		joints[leg] = joints[leg].lerp(knee,weight)
+		joints[leg+1] = joints[leg+1].lerp(ankle,weight)
+		joints[leg+2] = joints[leg+2].lerp(toe,weight)
