@@ -14,7 +14,16 @@ const TREES = preload("res://assets/backgrounds/near1.png")
 const INK = Color("111b20")
 const GROUND = 844
 const GAP = 2130.0
+const BOX_START = 2510.0
+const BEAM_X = 2870.0
+const LAMP_X = 3310.0
+const LAMP_SCALE = .78
+const MIRROR_Y = GROUND-420*LAMP_SCALE
 const END = 3180.0
+var box := BOX_START
+var reflected := false
+var held := false
+var gate := 0.0
 var hero := 340.0
 var friend_x := 915.0
 var bottle := 1640.0
@@ -103,6 +112,10 @@ func reset_checkpoint():
 	hero = 810 if met else 340
 	friend_x = 960 if met else 915
 	bottle = 1640
+	box = BOX_START
+	reflected = false
+	gate = 0
+	push = false
 	speed = 0
 	face = 1
 	fall = 0
@@ -139,6 +152,8 @@ func advance_jump(dt:float):
 			impact_x = hero
 
 func step(dt:float,axis:float,action:bool):
+	var pressed = action and not held
+	held = action
 	clock += dt
 	blink = maxf(0,blink-dt)
 	greeting = maxf(0,greeting-dt)
@@ -177,6 +192,22 @@ func step(dt:float,axis:float,action:bool):
 			fall = minf(1,fall+dt*2.4)
 			if fall < 1:
 				hero = minf(hero,GAP-82)
+			if box < BEAM_X and hero >= box-112:
+				push = action and axis > 0 and grounded
+				if push:
+					box = minf(BEAM_X,box+dt*150*smoothstep(.2,.85,effort))
+					if box == BEAM_X:
+						chime(440)
+				hero = box-112
+			elif box == BEAM_X and not reflected:
+				hero = minf(hero,box-112)
+				if hero >= box-165 and pressed and grounded:
+					reflected = true
+					chime(659)
+			if reflected:
+				gate = minf(1,gate+dt*2)
+				if gate < 1:
+					hero = minf(hero,box-112)
 			hero = minf(END,hero)
 			if hero >= END and grounded:
 				done = true
@@ -189,6 +220,8 @@ func step(dt:float,axis:float,action:bool):
 			var goal = maxf(965,hero+172)
 			if hero < GAP+130:
 				goal = minf(goal,1430) if hero < 1450 else hero-130
+			if filled:
+				goal = hero-135
 			friend_x = move_toward(friend_x,goal,dt*430)
 		friend_stride += absf(friend_x-old_friend)*.045
 		friend_motion = move_toward(friend_motion,1 if old_friend != friend_x else 0,dt*10)
@@ -288,9 +321,9 @@ func figure(px,friend):
 
 func lamp(wx,on):
 	var x = 0
-	draw_set_transform(Vector2(wx-camera,GROUND*.22),0,Vector2(.78,.78))
+	draw_set_transform(Vector2(wx-camera,GROUND*(1-LAMP_SCALE)),0,Vector2.ONE*LAMP_SCALE)
 	var y = GROUND-390
-	var steel = Color("243437")
+	var steel = Color.BLACK
 	draw_rect(Rect2(x-6,y,12,390),steel)
 	draw_rect(Rect2(x-14,GROUND-54,28,54),steel)
 	draw_rect(Rect2(x-23,GROUND-12,46,12),steel)
@@ -321,14 +354,37 @@ func puzzle():
 	path_segment(GAP+61,4200)
 	var height = .76
 	draw_set_transform(Vector2(bottle-camera,GROUND+fall*172*height),0,Vector2(1+fall,height))
-	draw_rect(Rect2(-32,-105,64,105),INK)
-	draw_circle(Vector2(0,-105),32,INK)
-	draw_rect(Rect2(-13,-161,26,56),INK)
-	draw_rect(Rect2(-17,-172,34,14),INK)
-	draw_rect(Rect2(-32,-87,64,53),Color("304140"))
-	draw_circle(Vector2(0,-60),17,INK)
-	line(Vector2(-22,-103),Vector2(-22,-115),3,Color("758880"))
+	draw_rect(Rect2(-32,-105,64,105),Color.BLACK)
+	draw_circle(Vector2(0,-105),32,Color.BLACK)
+	draw_rect(Rect2(-13,-161,26,56),Color.BLACK)
+	draw_rect(Rect2(-17,-172,34,14),Color.BLACK)
 	draw_set_transform(Vector2.ZERO)
+
+func mirror_puzzle():
+	var x = box-camera
+	var source = BEAM_X-camera
+	var center = Vector2(x,MIRROR_Y)
+	var black = Color.BLACK
+	var light = Color("fffde0")
+	var beam_end = Vector2(source,MIRROR_Y if box == BEAM_X else GROUND)
+	var rays = PackedVector2Array([Vector2(source,0),beam_end])
+	if box == BEAM_X:
+		rays.append(Vector2(LAMP_X-camera if reflected else x-480,MIRROR_Y))
+	draw_polyline(rays,Color(1,.95,.7,.22),30,true)
+	draw_polyline(rays,light,6,true)
+	halo(beam_end.x,beam_end.y,180,180,Color(1,.97,.73,.85))
+	# The mirror stays on its stand while the crate sinks into the path.
+	draw_rect(Rect2(x-5,MIRROR_Y,10,GROUND-MIRROR_Y),black)
+	var offset = Vector2(52,52 if reflected else -52)
+	line(center-offset,center+offset,15,black)
+	draw_circle(center,13,black)
+	draw_rect(Rect2(source-85,GROUND,170,10),black)
+	var top = GROUND-130*(1-gate)
+	draw_rect(Rect2(x-70,top,140,130),black)
+	for side in [-1,1]:
+		draw_rect(Rect2(x-77,top+12 if side == -1 else top+102,154,16),black)
+	if box == BEAM_X and not reflected:
+		caption("E  ↻",x,MIRROR_Y-85,32,black)
 
 func caption(msg,x,y,size,color):
 	var w = font.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
@@ -379,7 +435,8 @@ func _draw():
 	puzzle()
 	lamp(212,met or blink<.32)
 	lamp(977,met and blink<.32)
-	lamp(3310,done)
+	mirror_puzzle()
+	lamp(LAMP_X,reflected)
 	figure(friend_x,true)
 	figure(hero,false)
 	if landing > 0:
@@ -407,6 +464,13 @@ func _draw():
 		msg = "같이 가자!"
 	elif met:
 		msg = "E  +  →    길게 눌러 병 밀기" if hero > 1250 and not filled else "→    다음 가로등까지"
+	if filled and fall == 1:
+		if box < BEAM_X:
+			msg = "E  +  →    상자를 빛 아래까지 밀기"
+		elif not reflected:
+			msg = "E를 놓았다가 다시 눌러 거울 돌리기" if hero >= box-165 else "→    거울 가까이 가기"
+		else:
+			msg = "→    불이 켜진 가로등으로"
 	if done:
 		msg = "봄을 지나, 열람실로     ·     R   다시 시작"
 	caption(msg,960,968,31,Color("efeada"))

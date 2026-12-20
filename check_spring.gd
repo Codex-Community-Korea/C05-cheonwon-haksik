@@ -61,6 +61,20 @@ func check():
 	game.reset_checkpoint()
 	assert(game.met and not game.filled and game.bottle == 1640)
 	walk(game,600,true)
+	assert(game.box == game.BEAM_X and not game.reflected and not game.done)
+	game.reset_checkpoint()
+	assert(game.box == game.BOX_START and game.blink > 0 and game.met)
+	walk(game,440,true)
+	assert(game.box > game.BOX_START and game.box < game.BEAM_X)
+	var paused = game.box
+	walk(game,20,false)
+	assert(game.box == paused)
+	walk(game,200,true)
+	assert(not game.reflected)
+	walk(game,1,false)
+	walk(game,1,true)
+	assert(game.reflected)
+	walk(game,150,false)
 	assert(game.done and game.filled and game.fall == 1)
 	await process_frame
 	await process_frame
