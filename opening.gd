@@ -120,6 +120,8 @@ func _unhandled_key_input(event):
 	if (phase == Phase.SPRING and fade == 0 and not done) or (event is InputEventKey and event.keycode == KEY_F11):
 		super(event)
 	elif flight < 0 and dropping == 0 and ending_time < 0 and (door_time < 0 or door_depth == 1) and phase in [Phase.ROAD, Phase.LIBRARY, Phase.LAB, Phase.CITY] and not done and fade == 0 and event is InputEventKey and event.pressed and not event.echo:
+		if phase == Phase.LAB and grab_time >= 0:
+			return
 		if phase == Phase.LAB and event.keycode == KEY_R:
 			reset_lab(true)
 		elif event.keycode == KEY_DOWN:
@@ -264,6 +266,12 @@ func advance_door(dt):
 	friend_motion = move_toward(friend_motion,1 if distance>.01 else 0,dt*9)
 
 func advance_room(dt,axis,action):
+	if phase == Phase.LAB and grab_time >= 0:
+		advance_robot_throw(dt)
+		return
+	if phase == Phase.LAB and dropping > 0:
+		advance_gear_fall(dt)
+		return
 	if ending_time >= 0:
 		advance_ending(dt)
 		return
@@ -278,20 +286,21 @@ func advance_room(dt,axis,action):
 			camera = lerpf(camera,center-995,1-exp(-dt*4))
 		return
 	var before = hero
+	var previous_height = altitude*ACTOR_SCALE
 	advance_jump(dt)
 	move_runner(dt,axis,ROOM_SPEED[phase],2200,action)
 	var limit = room_lamp()-75
 	if phase == Phase.CITY:
 		limit = DOOR_CONTACT if door_depth == 1 else DOOR_STOP
 	hero = clampf(hero+speed*dt,90,limit)
-	if phase == Phase.LAB and lab_step(dt,before,action):
+	if phase == Phase.LAB and lab_step(dt,before,action,previous_height,axis):
 		return
 	if phase == Phase.LIBRARY:
 		check_library_floor()
 	if phase != Phase.CITY and pressed and hero >= room_lamp()-120 and altitude == 0 and windup == 0:
 		done = true
 		arrive(room_lamp())
-	motion.advance(dt,absf(hero-before),speed,false,altitude>0)
+	motion.advance(dt,absf(hero-before),speed,push,altitude>0 and upper_step < 0 and not standing_on_box)
 	if door_depth == 1:
 		camera = lerpf(camera,clampf(hero-740,0,room_width()-1920),1-exp(-dt*5))
 		if hero >= DOOR_CONTACT:
@@ -306,6 +315,8 @@ func advance_room(dt,axis,action):
 	var gap = hero-friend_x
 	if absf(gap)>FOLLOW_GAP and gap*(hero-before)>0:
 		friend_x = move_toward(friend_x,hero-signf(gap)*FOLLOW_GAP,dt*380)
+	if phase == Phase.LAB:
+		follow_lab_route()
 	if absf(gap)>12:
 		friend_face = signf(gap)
 	friend_stride += absf(friend_x-old)*.045

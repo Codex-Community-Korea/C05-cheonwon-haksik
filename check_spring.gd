@@ -419,9 +419,85 @@ func check():
 	game.phase = game.Phase.LIBRARY
 	game.skip_stage()
 	assert(game.phase == game.Phase.LAB and game.hero == game.START_HERO)
-	for i in 145:
+	for gap in game.SKY_BREAKS:
+		game.hero = gap.x-2
+		game.speed = 260
 		game.advance_room(1.0/60,1,false)
-	assert(game.lab_flash > 0 and game.hero < 360)
+		if gap.x > game.WIND_GAP.y:
+			assert(game.altitude > 0 and game.dropping == 0)
+		else:
+			assert(game.dropping > 0)
+		assert(game.lab_flash == 0)
+		for frame in 45:
+			game.advance_room(1.0/60,1,false)
+			if game.lab_flash > 0:
+				assert(frame >= 8 and frame < 40)
+				break
+		assert(game.lab_flash > 0 and game.hero == (game.LAB_SAVE if gap.x > game.LAB_SAVE else game.START_HERO))
+		game.reset_lab(false)
+		game.reset_lab(true)
+	for gap in game.SKY_BREAKS:
+		if gap.x < game.WIND_GAP.y:
+			continue
+		game.hero = gap.x-3
+		game.speed = 260
+		game.jump_buffer = .13
+		for frame in 70:
+			game.advance_room(1.0/60,1 if frame < 49 else 0,false)
+			assert(game.lab_flash == 0 and game.dropping == 0)
+		assert(game.hero > gap.y and game.altitude == 0)
+		game.reset_lab(false)
+		game.reset_lab(true)
+	for i in game.DRIP_GAPS.size():
+		game.hero = game.drip_x(i)
+		game.altitude = (game.lab_floor(game.hero)-390)/game.ACTOR_SCALE
+		game.lab_time = game.DRIP_RELEASE+.48-i*.38
+		game.advance_room(1.0/60,0,false)
+		assert(game.lab_flash > 0 and game.hero == game.LAB_SAVE)
+		game.reset_lab(false)
+		game.reset_lab(true)
+	game.hero = game.BELT_START+250
+	game.camera = game.hero-740
+	for frame in 60:
+		game.advance_room(1.0/60,0,false)
+	assert(absf(game.hero-(game.BELT_START+250-game.BELT_SPEED)) < .1)
+	game.queue_redraw()
+	await process_frame
+	await process_frame
+	snapshot("lab-belt")
+	for frame in 90:
+		game.advance_room(1.0/60,0,false)
+	assert(game.hero == game.BELT_START)
+	game.reset_lab(false)
+	game.reset_lab(true)
+	game.hero = game.ACID_PITS[0]
+	game.advance_room(1.0/60,1,false)
+	assert(game.lab_flash > 0 and game.hero == game.START_HERO)
+	game.reset_lab(true)
+	game.hero = game.ROBOT_X-117
+	game.camera = game.hero-740
+	game.friend_x = game.hero-game.FOLLOW_GAP
+	game.lab_time = 1.15
+	for i in 16:
+		game.advance_room(1.0/60,0,false)
+		if game.grab_time >= 0:
+			break
+	assert(game.grab_time >= 0)
+	var caught_x = game.hero
+	for i in 19:
+		game.advance_room(1.0/60,1,true)
+	assert(game.altitude > 0)
+	game.queue_redraw()
+	await process_frame
+	await process_frame
+	snapshot("robot-grab")
+	for i in 33:
+		game.advance_room(1.0/60,0,false)
+	assert(game.grab_time < 0 and game.hero < caught_x and game.hero > game.LEVERS[0] and game.altitude == 0 and game.lab_flash == 0)
+	for i in 75:
+		game.advance_room(1.0/60,1,false)
+	assert(game.hero > game.ROBOT_X and game.lab_flash == 0)
+	game.reset_lab(false)
 	game.reset_lab(true)
 	for duct in game.DUCTS:
 		for direction in [-1,1]:
@@ -436,8 +512,23 @@ func check():
 			assert((game.hero-duct)*direction > game.DUCT_HALF and game.lab_flash == 0)
 	game.reset_lab(false)
 	game.reset_lab(true)
-	game.lab_time = 1.0
+	game.camera = game.PRESSES[0]-740
 	game.hero = game.PRESSES[0]-86
+	game.lab_time = .90
+	game.advance_room(1.0/60,0,false)
+	assert(game.position == Vector2.ZERO)
+	game.advance_room(1.0/60,0,false)
+	assert(game.position != Vector2.ZERO)
+	for i in 6:
+		game.advance_room(1.0/60,0,false)
+	game.queue_redraw()
+	await process_frame
+	await process_frame
+	snapshot("lab-impact")
+	for i in 10:
+		game.advance_room(1.0/60,0,false)
+	assert(game.position == Vector2.ZERO and game.scale == Vector2.ONE)
+	game.lab_time = 1.0
 	game.advance_room(1.0/60,1,false)
 	assert(game.hero == game.PRESSES[0]-86 and game.lab_flash == 0)
 	game.hero = game.PRESSES[0]
@@ -447,26 +538,120 @@ func check():
 	game.reset_lab(false)
 	game.reset_lab(true)
 	game.hero = 6700
-	for frame in 150:
+	game.camera = game.hero-740
+	for frame in 190:
+		if frame == 48:
+			assert(game.throw_time >= game.CARD_LOCK and not game.card_flying)
+			game.queue_redraw()
+			await process_frame
+			await process_frame
+			snapshot("lab-aim")
+		game.advance_room(1.0/60,0,false)
+		if game.card_warning > 0:
+			break
+	assert(game.hero == 6700 and game.card_warning > 0 and game.lab_flash == 0)
+	for frame in 190:
 		game.advance_room(1.0/60,0,false)
 		if game.lab_flash > 0:
 			break
 	assert(game.lab_flash > 0 and game.hero == game.LAB_SAVE and not game.card_flying)
 	game.reset_lab(false)
 	game.reset_lab(true)
+	game.hero = 5790
+	game.speed = 260
+	game.friend_x = game.hero-game.FOLLOW_GAP
+	var launches = [5810,6030,6290,6480,6870,7180]
+	var reached = []
+	for frame in 425:
+		if not launches.is_empty() and game.hero >= launches[0]:
+			game.jump_buffer = .13
+			launches.pop_front()
+		game.advance_room(1.0/60,1,false)
+		assert(game.lab_flash == 0,"upper route interrupted at frame "+str(frame))
+		if game.upper_step >= 0 and not reached.has(game.upper_step):
+			reached.append(game.upper_step)
+			if game.upper_step == 3:
+				game.queue_redraw()
+				await process_frame
+				await process_frame
+				snapshot("lab-decks")
+	assert(reached == [0,1,2,3,4,5],str(reached))
+	game.reset_lab(false)
+	game.reset_lab(true)
+	# Recover from the floor under the gap between the two highest decks.
+	for direction in [-1,1]:
+		game.reset_lab(false)
+		game.reset_lab(true)
+		game.hero = 6655
+		game.friend_x = game.hero-game.FOLLOW_GAP
+		for deck in [6,7,2 if direction < 0 else 3]:
+			game.jump_buffer = .13
+			for frame in 48:
+				var axis = direction if deck in [2,3] and frame < 18 else 0
+				game.advance_room(1.0/60,axis,false)
+			assert(game.upper_step == deck and game.lab_flash == 0,"return deck "+str(deck))
+	game.reset_lab(false)
+	game.reset_lab(true)
+	game.hero = 6460
+	game.speed = 260
+	game.friend_x = game.hero-game.FOLLOW_GAP
+	game.jump_buffer = .13
+	for i in 54:
+		game.advance_room(1.0/60,1,false)
+	assert(game.upper_step == 6)
+	for i in 35:
+		game.advance_room(1.0/60,1,false)
+	game.jump_buffer = .13
+	for i in 46:
+		game.advance_room(1.0/60,1,false)
+	assert(game.upper_step == 4)
+	game.reset_lab(false)
+	game.reset_lab(true)
+	game.hero = game.FAN_START-12
+	game.camera = game.hero-740
+	for frame in 170:
+		game.advance_room(1.0/60,0,false)
+		if frame == 46:
+			assert(game.professor_scale().x == -1 and game.card_target.x > game.PROFESSOR.x)
+			game.queue_redraw()
+			await process_frame
+			await process_frame
+			snapshot("lab-aim-right")
+		if game.card_warning > 0:
+			break
+	assert(game.card_warning > 0)
+	for frame in 90:
+		game.advance_room(1.0/60,0,false)
+	assert(game.card_flying)
+	game.hero = game.FAN_START
+	game.advance_room(1.0/60,1,false)
+	assert(game.throw_time == 0 and not game.card_flying and game.lift > 0)
+	game.reset_lab(false)
+	game.reset_lab(true)
 	game.hero = 8320
 	game.advance_room(1.0/60,1,false)
+	assert(game.dropping > 0 and game.lab_flash == 0)
+	for frame in 30:
+		game.advance_room(1.0/60,1,false)
+		if game.dropping == 0:
+			break
 	assert(game.lab_flash > 0 and game.hero == game.LAB_SAVE)
 	game.reset_lab(false)
 	game.reset_lab(true)
 	var fan_landed = false
+	var returning = false
+	var reached_gate = false
 	var lever_tested = false
-	for frame in 3000:
+	for frame in 3400:
 		var axis = 1
 		var action = false
 		for gap in game.SKY_BREAKS:
 			if game.hero >= gap.x-46 and game.hero < gap.x-32 and game.altitude == 0:
 				game.jump_buffer = .13
+		for i in game.DRIP_GAPS.size():
+			var edge = game.SKY_BREAKS[game.DRIP_GAPS[i]].x
+			if game.hero >= edge-92 and game.hero < edge-62 and game.drip_phase(i) < 1.35:
+				axis = 0
 		for x in game.ACID_PITS:
 			if game.hero >= x-94 and game.hero < x-80 and game.altitude == 0:
 				game.jump_buffer = .13
@@ -477,6 +662,10 @@ func check():
 			if game.hero > x-140 and game.hero < x+60:
 				action = true
 				if not lever_tested and game.lever_pull > .45:
+					game.queue_redraw()
+					await process_frame
+					await process_frame
+					snapshot("lab-gate")
 					var previous = game.lever_pull
 					game.advance_room(1.0/60,0,false)
 					assert(game.lever_pull < previous)
@@ -486,7 +675,30 @@ func check():
 			var t = fposmod(game.lab_time+i*.83,2.55 if i<2 else 2.15)
 			if d > 84 and d < 115 and t > .01 and t < 1.54:
 				axis = 0
+		if game.hero >= game.LOAD_START-106 and game.hero < game.LOAD_START-98 and not returning and not reached_gate:
+			game.jump_buffer = .13
+		if game.hero == game.SENSOR_GATE-36 and not reached_gate:
+			assert(game.sensor_open == 0)
+			reached_gate = true
+			returning = true
+		if returning:
+			if game.load_x == game.SENSOR_X:
+				returning = false
+			else:
+				axis = -1
+				action = true
+				if game.load_x < 4140 and game.load_x >= 4137.6:
+					game.queue_redraw()
+					await process_frame
+					await process_frame
+					snapshot("lab-weight")
 		var old_x = game.hero
+		var was_grabbed = game.grab_time >= 0
+		if old_x >= 9310 and old_x < 9314.34:
+			game.queue_redraw()
+			await process_frame
+			await process_frame
+			snapshot("lab-jump-chain")
 		if old_x >= 8390 and old_x < 8394.34:
 			assert(game.altitude*game.ACTOR_SCALE > 400)
 			game.queue_redraw()
@@ -505,10 +717,10 @@ func check():
 			await process_frame
 			snapshot("lab-press")
 		game.advance_room(1.0/60,axis,action)
-		assert(game.hero >= old_x,"lab hit at "+str(old_x))
+		assert(((returning or was_grabbed) and game.lab_flash == 0) or game.hero >= old_x,"lab hit at "+str(old_x))
 		if game.hero >= game.room_lamp()-75:
 			break
-	assert(game.lab_saved and lever_tested and fan_landed)
+	assert(game.lab_saved and lever_tested and fan_landed and reached_gate and game.sensor_open == 1)
 	for i in 80:
 		game.advance_room(1.0/60,0,false)
 	assert(not game.done and game.hero-game.camera > 1450)
