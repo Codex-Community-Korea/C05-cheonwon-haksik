@@ -17,6 +17,11 @@ var show_controls := true
 var overlay := ColorRect.new()
 var shade := ShaderMaterial.new()
 
+func surface_y(wx:float) -> float:
+	if phase != Phase.SPRING:
+		return FLOOR
+	return super(wx)
+
 func _ready():
 	super()
 	hero = 240

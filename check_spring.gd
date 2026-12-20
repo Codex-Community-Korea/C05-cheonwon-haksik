@@ -17,6 +17,7 @@ func check():
 	for i in 136:
 		game.advance_intro(1.0/60,1,true)
 	assert(game.phase == game.Phase.ROAD)
+	assert(game.surface_y(1240) == game.FLOOR and game.surface_y(3610) == game.FLOOR)
 	await process_frame
 	await process_frame
 	snapshot("dark")
@@ -44,6 +45,7 @@ func check():
 		if game.phase == game.Phase.LIGHT:
 			game.advance_intro(.016,0,false)
 	assert(game.phase == game.Phase.SPRING and game.met)
+	assert(game.surface_y(1240) < game.FLOOR and game.surface_y(3610) < game.FLOOR)
 	for i in 54:
 		game._physics_process(1.0/60)
 	await process_frame
