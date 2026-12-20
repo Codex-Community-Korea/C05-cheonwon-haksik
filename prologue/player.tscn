@@ -1,7 +1,50 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene load_steps=4 format=3]
 
 [ext_resource type="Script" path="res://prologue/player.gd" id="1"]
-[ext_resource type="VideoStream" path="res://prologue/intro.ogv" id="2"]
+
+[sub_resource type="Shader" id="Shader_grain"]
+code = "shader_type canvas_item;
+uniform sampler2D scene : hint_screen_texture, filter_nearest;
+
+float noise_id(vec2 id) {
+	vec3 p = fract(id.xyx * vec3(0.1031, 0.1030, 0.0973));
+	p += dot(p, p.yzx + 33.33);
+	return fract((p.x + p.y) * p.z);
+}
+
+void fragment() {
+	vec3 base = texture(scene, SCREEN_UV).rgb;
+	float frame = floor(TIME * 24.0);
+	vec3 seed = fract(vec3(floor(FRAGCOORD.xy), frame) * vec3(0.1031, 0.11369, 0.13787));
+	seed += dot(seed, seed.yzx + 19.19);
+	float grain = fract((seed.x + seed.y) * seed.z) - 0.5;
+	float luma = dot(base, vec3(0.299, 0.587, 0.114));
+	float strength = 0.135 * smoothstep(0.0, 0.095, luma) * (1.0 - luma);
+
+	vec2 pos = SCREEN_UV * vec2(1280.0, 720.0);
+	float reel = floor(frame / 5.0);
+	float x = noise_id(vec2(reel, 3.0)) * 1280.0;
+	x += sin(pos.y * 0.012 + reel) * 0.7 + sin(frame) * 0.45;
+	float scratch = 1.0 - smoothstep(0.15, 1.35, abs(pos.x - x));
+	scratch *= step(0.60, noise_id(vec2(reel, 8.0)));
+	scratch *= 0.105 * (0.65 + 0.35 * sin(pos.y * 0.017 + frame));
+
+	vec2 cell = floor(pos / 80.0) + floor(frame / 2.0) * vec2(17.0, 11.0);
+	float chance = noise_id(cell);
+	vec2 offset = vec2(noise_id(cell + 5.0), noise_id(cell + 9.0));
+	vec2 local = mod(pos, 80.0) - (5.0 + 70.0 * offset);
+	local.x += local.y * (offset.y - 0.5);
+	float radius = 0.85 + 2.1 * offset.x;
+	float dust = 1.0 - smoothstep(radius * 0.2, radius + 0.7, length(local * vec2(1.0, 0.72)));
+	dust *= step(0.945, chance) * (offset.y < 0.35 ? -0.11 : 0.18);
+
+	float marks = (scratch + dust) * smoothstep(0.0, 0.09, luma);
+	COLOR = vec4(base + vec3(grain * strength + marks), 1.0);
+}
+"
+
+[sub_resource type="ShaderMaterial" id="Material_grain"]
+shader = SubResource("Shader_grain")
 
 [node name="Prologue" type="Control"]
 layout_mode = 3
@@ -19,10 +62,26 @@ anchor_right = 1.0
 anchor_bottom = 1.0
 color = Color(0, 0, 0, 1)
 
-[node name="Video" type="VideoStreamPlayer" parent="."]
+[node name="Current" type="TextureRect" parent="."]
 layout_mode = 1
 anchors_preset = 15
 anchor_right = 1.0
 anchor_bottom = 1.0
-expand = true
-stream = ExtResource("2")
+expand_mode = 1
+stretch_mode = 5
+
+[node name="Previous" type="TextureRect" parent="."]
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+expand_mode = 1
+stretch_mode = 5
+
+[node name="FilmGrain" type="ColorRect" parent="."]
+material = SubResource("Material_grain")
+layout_mode = 1
+anchors_preset = 15
+anchor_right = 1.0
+anchor_bottom = 1.0
+mouse_filter = 2

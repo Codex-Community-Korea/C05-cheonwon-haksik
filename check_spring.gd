@@ -16,8 +16,10 @@ func check():
 	assert(game.hero == 240)
 	for i in 136:
 		game.advance_intro(1.0/60,1,true)
+		if game.phase == game.Phase.EXIT and game.elapsed >= 2.1:
+			assert(game.hero == 436)
 	assert(game.phase == game.Phase.ROAD)
-	assert(game.surface_y(1240) == game.FLOOR and game.surface_y(3610) == game.FLOOR)
+	assert(game.surface_y(1240) == game.FLOOR-122 and game.surface_y(3610) == game.FLOOR)
 	await process_frame
 	await process_frame
 	snapshot("dark")
@@ -30,6 +32,7 @@ func check():
 			if game.hero >= gap.x-50 and game.hero < gap.x-34 and game.altitude == 0 and game.windup == 0:
 				game.jump_buffer = .13
 		game.advance_intro(1.0/60,1,true)
+		assert(game.dropping == 0)
 	assert(not game.met)
 	assert(game.road_retry_x == game.ROAD_GAPS[-1].y+35)
 	assert(not game.show_controls and game.hero-game.camera>1400)

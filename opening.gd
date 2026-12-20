@@ -3,7 +3,12 @@ extends "res://spring.gd"
 enum Phase { EXIT, ROAD, LIGHT, SPRING }
 const POST = 2680.0
 const FLOOR = 844
-const ROAD_GAPS = [Vector2(820,920), Vector2(1240,1370), Vector2(1510,1640), Vector2(1970,2120)]
+const ROAD_GAPS = [
+	Vector2(740,830), Vector2(1030,1130), Vector2(1320,1420),
+	Vector2(1610,1720), Vector2(1900,2010), Vector2(2190,2310)
+]
+const ROAD_HEIGHTS = [0, 58, 122, 186, 130, 65, 0]
+var gap_level := 0.0
 const NIGHT = Color("101010")
 const SCREEN = Rect2(0,0,1920,1080)
 const TRANSITION_TIME = 3.6
@@ -23,6 +28,11 @@ var shade := ShaderMaterial.new()
 
 func surface_y(wx:float) -> float:
 	if phase != Phase.SPRING:
+		for i in ROAD_GAPS.size():
+			if wx <= ROAD_GAPS[i].x:
+				return FLOOR-ROAD_HEIGHTS[i]
+			if wx < ROAD_GAPS[i].y:
+				return gap_level
 		return FLOOR
 	return super(wx)
 
@@ -104,8 +114,6 @@ func advance_intro(dt,axis,action):
 	match phase:
 		Phase.EXIT:
 			hero = 240+196*smoothstep(.45,2.1,elapsed)
-			if elapsed>2.1:
-				hero += sin(elapsed*48)*1.7
 			if elapsed>=2.65:
 				phase = Phase.ROAD
 				elapsed = 0
@@ -123,9 +131,14 @@ func advance_intro(dt,axis,action):
 					landing = 0
 				queue_redraw()
 				return
+			gap_level = surface_y(hero)
 			advance_jump(dt)
 			speed = move_toward(speed,axis*305,dt*1900)
 			hero = clampf(hero+speed*dt,355,POST-42 if met else POST-110)
+			if surface_y(hero) < gap_level-altitude*ACTOR_SCALE:
+				hero = before
+				speed = 0
+			follow_slope(before)
 			for gap in ROAD_GAPS:
 				if hero > gap.x and hero < gap.y and altitude == 0:
 					dropping = .001
@@ -198,7 +211,7 @@ func _draw():
 		return
 	actor.visible = false
 	draw_rect(SCREEN,Color.BLACK)
-	var light = Vector2(hero-camera+face*30,FLOOR-32-altitude*ACTOR_SCALE)
+	var light = Vector2(hero-camera+face*30,surface_y(hero)-32-altitude*ACTOR_SCALE+2300*dropping*dropping)
 	if lantern_placed:
 		light = Vector2(lantern_ground_x-camera,FLOOR-12)
 	var lit = phase==Phase.LIGHT
@@ -223,11 +236,10 @@ func road(light,lit):
 			var base = Vector2(u,700-j*40)
 			line(base,base+Vector2(98 if j%2 else -88,-96),5,NIGHT)
 	draw_rect(Rect2(0,FLOOR,1920,240),Color.BLACK)
-	var start = -1920.0
-	for gap in ROAD_GAPS:
-		draw_road_platform(start,gap.x)
-		start = gap.y
-	draw_road_platform(start,POST+1920)
+	draw_road_platform(-1920,ROAD_GAPS[0].x)
+	for i in range(1,ROAD_GAPS.size()):
+		draw_ruin(i)
+	draw_road_platform(ROAD_GAPS[-1].y,POST+1920)
 	var door = 206-camera
 	draw_rect(Rect2(door-44,675,120,169),NIGHT)
 	draw_rect(Rect2(door-39,680,110,164),Color("555555"))
@@ -268,7 +280,7 @@ func road(light,lit):
 			msg = "←  →   이동     ↑   점프"
 		if msg.is_empty():
 			return
-		var label_y = FLOOR-153-altitude*ACTOR_SCALE
+		var label_y = surface_y(hero)-153-altitude*ACTOR_SCALE
 		halo(x,label_y-9,370,72,Color(0,0,0,.85))
 		caption(msg,x,label_y,27,Color.WHITE)
 
@@ -283,3 +295,41 @@ func draw_road_platform(start:float,end:float):
 	for i in range(ceili(start/95),floori(end/95)+1):
 		var u = i*95-camera
 		draw_line(Vector2(u,FLOOR+15),Vector2(u,FLOOR+44),NIGHT,2)
+
+func draw_ruin(index:int):
+	var left = ROAD_GAPS[index-1].y-camera
+	var right = ROAD_GAPS[index].x-camera
+	var top = FLOOR-ROAD_HEIGHTS[index]
+	var center = (left+right)*.5
+	var width = right-left
+	var stone = Color("202020")
+	var edge = Color("777777")
+	if index % 2 == 0:
+		for anchor in [left+20,right-20]:
+			draw_line(Vector2(anchor,0),Vector2(anchor,top),Color("272727"),3)
+			draw_circle(Vector2(anchor,top-5),6,stone)
+		draw_colored_polygon(PackedVector2Array([
+			Vector2(left+10,top),Vector2(right-10,top),
+			Vector2(right-30,top+35),Vector2(center,top+66),
+			Vector2(left+30,top+35)]),stone)
+		draw_arc(Vector2(center,top+32),9,0,TAU,24,edge,2,true)
+	else:
+		var radius = width*.5-40
+		var arch = Vector2(center,top+100)
+		draw_arc(arch,radius,PI,TAU,48,stone,37,true)
+		draw_arc(arch,radius-18,PI,TAU,48,edge,2,true)
+		for side in [-1,1]:
+			var column = center+side*radius
+			draw_rect(Rect2(column-18,top+100,36,360),stone)
+			draw_rect(Rect2(column-23,top+97,46,9),Color("414141"))
+			draw_line(Vector2(column-10,top+110),Vector2(column-10,1080),Color("454545"),2)
+		draw_rect(Rect2(left+14,top,width-28,30),stone)
+	draw_rect(Rect2(left,top,width,13),Color("151515"))
+	draw_rect(Rect2(left+6,top+13,width-12,5),edge)
+	draw_line(Vector2(left,top),Vector2(right,top),Color("ededed"),4,true)
+	for side in [left,right]:
+		for i in 4:
+			var stem = Vector2(side+4*i,top+6)
+			var length = 25+17*sin(i*7+index)
+			draw_line(stem,stem+Vector2(0,length),stone,2)
+			draw_circle(stem+Vector2(0,length),3,edge)
