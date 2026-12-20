@@ -51,7 +51,6 @@ func rope_gate_clearance() -> float:
 const BALANCE_LIMIT = 1.8
 var balance_time := 0.0
 var dropping := 0.0
-var cleared_bridge := false
 const LOCK = 4850.0
 const RECEIVER = 3070.0
 const RAMP_START = 5540.0
@@ -64,12 +63,14 @@ const SWING_LENGTH = 210.0
 const LAST_PIT = Vector2(8890,9050)
 # Each ledge stores the left edge, right edge and elevation above the tunnel.
 const UPPER_STEPS = [
-	Vector3(9110,9250,76), Vector3(9250,9390,154),
-	Vector3(9390,9530,232), Vector3(9530,9670,310),
-	Vector3(9670,9810,388), Vector3(9810,10080,466)
+	Vector3(9110,9213,76), Vector3(9250,9353,154),
+	Vector3(9390,9493,232), Vector3(9530,9633,310),
+	Vector3(9670,9773,388), Vector3(9810,10080,466)
 ]
 const DROP_BOX_START = 9930.0
-const DROP_BOX_EDGE = 10101.0
+const DROP_BOX_SIZE = Vector2(72,66)
+const DROP_BOX_EDGE = UPPER_STEPS[-1].y+DROP_BOX_SIZE.x*.5+1
+const DROP_BOX_STOP = DROP_BOX_SIZE.x*.5+81*ACTOR_SCALE
 const LOWER_GATE = 10190.0
 const END = 10690.0
 var upper_step := -1
@@ -297,7 +298,6 @@ func reset_checkpoint():
 	friend_air = 0
 	swing_released = false
 	swing_angle = -.82
-	cleared_bridge = false
 	altitude = 0
 	lift = 0
 	jump_buffer = 0
@@ -315,7 +315,7 @@ func reset_checkpoint():
 	unlocked = false
 	door_lift = 0
 	miss = 0
-	hero = 810 if met else 340
+	hero = 212 if met else 340
 	friend_x = hero-FOLLOW_GAP if met else 870
 	bottle = 1640
 	box = BOX_START
@@ -381,9 +381,6 @@ func on_rope(wx:float) -> bool:
 func update_split_path(dt:float,axis:float,action:bool,previous_altitude:float):
 	if upper_step >= 0:
 		var deck = UPPER_STEPS[upper_step]
-		if upper_step < UPPER_STEPS.size()-1 and hero > deck.y-5:
-			hero = deck.y-5
-			speed = 0
 		if hero < deck.x or hero > deck.y:
 			upper_step = -1
 			lift = 0
@@ -395,12 +392,12 @@ func update_split_path(dt:float,axis:float,action:bool,previous_altitude:float):
 				altitude = deck.z/ACTOR_SCALE
 				lift = 0
 				break
-	if upper_step == UPPER_STEPS.size()-1 and not box_dropped and hero >= drop_box_x-44:
+	if upper_step == UPPER_STEPS.size()-1 and not box_dropped and hero >= drop_box_x-DROP_BOX_STOP:
 		if action and axis > 0:
 			push = true
 			drop_box_x = minf(DROP_BOX_EDGE,drop_box_x+dt*120)
 			box_dropped = drop_box_x == DROP_BOX_EDGE
-		hero = drop_box_x-44
+		hero = drop_box_x-DROP_BOX_STOP
 		speed = 0
 	if box_dropped:
 		box_drop_progress = minf(1,box_drop_progress+dt*1.2)
@@ -429,51 +426,6 @@ func jump_course(prev):
 			dropping = .001
 			chime(130)
 			return
-	if hero >= PITS[0].y and altitude == 0:
-		cleared_bridge = true
-
-func retry_jump():
-	if hero >= LAST_PIT.x and swing_passed:
-		upper_step = -1
-		hero = SWING_GAP.y+105
-		speed = 0
-		altitude = 0
-		lift = 0
-		windup = 0
-		jump_buffer = 0
-		landing = 0
-		dropping = 0
-		camera = hero-645
-		if friend_crossed:
-			friend_x = hero-55
-		return
-	var on_ramp = hero >= SKY_GAP.x
-	var on_rope_section = hero >= ROPE_START
-	var at_spikes = hero >= SPIKES.x and hero <= SPIKES.y
-	var at_swing = hero >= SWING_GAP.x
-	var keep_gate = unlocked
-	var keep_bridge = bridge == 1
-	var past_pit = cleared_bridge
-	reset_checkpoint()
-	if keep_bridge:
-		bridge = 1
-		hero = BRIDGE-95
-	if past_pit:
-		cleared_bridge = true
-		hero = LOCK-210
-	if keep_gate:
-		unlocked = true
-		door_lift = 1
-	if on_ramp:
-		hero = RAMP_START
-	if on_rope_section:
-		hero = ROPE_START-55
-	if at_spikes:
-		hero = SPIKES.x-125
-	if at_swing:
-		hero = SWING_GAP.x-45
-	friend_x = hero-95
-	camera = hero-645
 
 func crossing(dt,action,pressed):
 	if bridge < 1:
@@ -544,7 +496,7 @@ func step(dt:float,axis:float,action:bool,walking:=false):
 	if dropping > 0:
 		dropping += dt
 		if dropping >= .44:
-			retry_jump()
+			reset_checkpoint()
 		queue_redraw()
 		return
 	warmth = minf(1,warmth+dt*.85)
@@ -964,7 +916,36 @@ func gap_lips(left:float,right:float):
 		draw_line(lip,lip+Vector2(28*inward,0),Color("dacb9c"),4,true)
 		halo(lip.x,lip.y,78,34,Color(1,.92,.65,.57))
 
+# World x, tilt in radians, and height of the exposed lip above the soil.
+const BURIED_BOTTLES = [
+	Vector3(525,-.55,44), Vector3(586,.34,28), Vector3(986,.74,39),
+	Vector3(1200,-.42,55), Vector3(1265,.22,32), Vector3(1320,.87,44),
+	Vector3(1860,-.72,40), Vector3(1930,.26,52), Vector3(1980,.58,22),
+	Vector3(2260,-.44,32), Vector3(2320,.81,46), Vector3(2640,.25,24),
+	Vector3(3925,-.82,33), Vector3(4710,-.52,47), Vector3(4780,.32,28),
+	Vector3(5270,.64,37), Vector3(6870,-.62,39), Vector3(7610,.44,26),
+	Vector3(8530,-.26,43), Vector3(8580,.62,29), Vector3(10230,.54,33),
+	Vector3(10520,-.73,42), Vector3(10580,.26,25)
+]
+
+func draw_buried_bottles():
+	for entry in BURIED_BOTTLES:
+		var x = entry.x-camera
+		if x < -100 or x > 2020:
+			continue
+		var lip = Vector2(x,surface_y(entry.x)-entry.z)
+		draw_set_transform(lip,entry.y)
+		var glass = Color("18332d")
+		draw_rect(Rect2(-7,3,14,32),glass)
+		draw_circle(Vector2(0,46),16,glass)
+		draw_rect(Rect2(-16,46,32,60),glass)
+		draw_rect(Rect2(-10,0,20,7),glass)
+		draw_line(Vector2(-9,1),Vector2(9,1),Color("70867a"),2,true)
+		draw_line(Vector2(-5,9),Vector2(-5,29),Color("426358"),2,true)
+		draw_set_transform(Vector2.ZERO)
+
 func puzzle():
+	draw_buried_bottles()
 	if not filled:
 		gap_lips(GAP-GAP_RADIUS,GAP+GAP_RADIUS)
 	path_segment(-50,GAP-GAP_RADIUS)
@@ -1109,52 +1090,30 @@ func mirror_puzzle():
 func draw_split_path():
 	if camera+1920 < UPPER_STEPS[0].x:
 		return
-	# A single terraced rock face with a recessed passage at its foot.
-	var ridge = PackedVector2Array()
 	for step in UPPER_STEPS:
 		var left = step.x-camera
 		var right = step.y-camera
 		var top = GROUND-step.z
-		ridge.append(Vector2(left,top+28))
-		ridge.append(Vector2(left+9,top))
-		ridge.append(Vector2(right-16,top))
-		ridge.append(Vector2(right,top-8))
-	var rock = ridge.duplicate()
-	var edge = UPPER_STEPS[-1].y-camera
-	rock.append(Vector2(edge-12,GROUND-288))
-	rock.append(Vector2(edge,GROUND-170))
-	rock.append(Vector2(edge-8,GROUND))
-	rock.append(Vector2(UPPER_STEPS[0].x-camera,GROUND))
-	draw_colored_polygon(rock,Color("182b30"))
-	for i in UPPER_STEPS.size():
-		var step = UPPER_STEPS[i]
-		var start = Vector2(step.x-camera,GROUND-step.z)
-		var width = step.y-step.x
-		var facet = PackedVector2Array([start+Vector2(1,29),start+Vector2(10,5),
-			start+Vector2(width-6,5),start+Vector2(width*.61,47),
-			start+Vector2(width*.22,66)])
-		draw_colored_polygon(facet,Color("253e40") if i%2 else Color("22373b"))
-		for j in range(16,int(width)-12,7):
-			var grass = start+Vector2(j,0)
-			draw_line(grass,grass+Vector2(4,-7-5*sin(j+i)),Color("354f46"),3,true)
-	draw_polyline(ridge,Color("416052"),8,true)
-	draw_polyline(ridge,Color("81947b"),2,true)
-	var tunnel = PackedVector2Array()
-	for i in 45:
-		var wx = lerpf(9250,UPPER_STEPS[-1].y-8,i/44.0)
-		tunnel.append(Vector2(wx-camera,GROUND-121-22*sin(PI*i/44.0)-4*sin(i*1.7)))
-	tunnel.append(Vector2(edge-8,GROUND))
-	tunnel.append(Vector2(9250-camera,GROUND))
-	draw_colored_polygon(tunnel,Color("0d1d23"))
-	for wx in [9370,9660,9950]:
-		halo(wx-camera,GROUND-64,270,165,Color(.58,.76,.74,.22))
-	draw_line(Vector2(9110-camera,GROUND),Vector2(edge,GROUND),PROP_EDGE,5,true)
+		var width = right-left
+		var slab = PackedVector2Array([
+			Vector2(left,top),Vector2(right,top),Vector2(right-8,top+15),
+			Vector2(right-width*.3,top+21),Vector2(left+width*.4,top+30),
+			Vector2(left+12,top+18)])
+		draw_colored_polygon(slab,Color("182b30"))
+		draw_line(Vector2(left,top+3),Vector2(right,top+3),Color("416052"),7,true)
+		draw_line(Vector2(left,top),Vector2(right,top),Color("a5b993"),2,true)
+		for j in range(9,int(width)-5,9):
+			var grass = Vector2(left+j,top)
+			draw_line(grass,grass+Vector2(3,-6-3*sin(j)),Color("516959"),2,true)
+		halo(left+width*.5,top+24,width,35,Color(.68,.85,.72,.17))
 	var plate = Vector2(DROP_BOX_EDGE-camera,GROUND)
-	draw_rect(Rect2(plate.x-26,plate.y-6,52,6),PROP_EDGE)
+	draw_rect(Rect2(plate.x-DROP_BOX_SIZE.x*.5-5,plate.y-6,DROP_BOX_SIZE.x+10,6),PROP_EDGE)
 	var box_y = lerpf(GROUND-UPPER_STEPS[-1].z,GROUND-6,box_drop_progress*box_drop_progress)
 	var box_x = drop_box_x-camera
-	draw_rect(Rect2(box_x-20,box_y-33,40,33),PROP_WOOD)
-	draw_rect(Rect2(box_x-20,box_y-33,40,33),PROP_EDGE,false,3)
+	var crate = Rect2(Vector2(box_x-DROP_BOX_SIZE.x*.5,box_y-DROP_BOX_SIZE.y),DROP_BOX_SIZE)
+	draw_rect(crate,PROP_WOOD)
+	draw_rect(crate,PROP_EDGE,false,4)
+	draw_line(crate.position+Vector2(5,5),crate.end-Vector2(5,5),PROP_EDGE,4,true)
 	if box_drop_progress == 1:
 		halo(plate.x,plate.y,92,30,Color(1,.83,.48,.60))
 	var gate_x = LOWER_GATE-camera
@@ -1266,8 +1225,7 @@ func _draw():
 	halo(hero-camera,surface_y(hero)-110,610,440,Color(.72,.85,.75,.21))
 	puzzle()
 	draw_crossing()
-	lamp(212,met or blink<.32)
-	lamp(977,met and (saved or blink<.32))
+	lamp(212,saved or blink<.32)
 	mirror_puzzle()
 	checkpoint_lantern(LAMP_X,saved and blink<.32)
 	lamp(END+75,done)
@@ -1340,7 +1298,7 @@ func _draw():
 			elif upper_step == UPPER_STEPS.size()-1:
 				msg = "E + →   상자를 끝까지 밀기"
 			else:
-				msg = "Space   바위 턱을 차례로 올라가기"
+				msg = "Space   공중 발판을 차례로 올라가기"
 		elif hero < HURDLES[3]+42:
 			msg = "Space   마지막 나뭇가지 넘기"
 		else:

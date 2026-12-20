@@ -31,7 +31,7 @@ func check():
 				game.jump_buffer = .13
 		game.advance_intro(1.0/60,1,true)
 	assert(not game.met)
-	assert(game.road_retry_x == game.ROAD_GAPS[-1].y+35)
+	assert(game.road_retry_x == game.ROAD_GAPS[1].y+35)
 	assert(not game.show_controls and game.hero-game.camera>1400)
 	await process_frame
 	await process_frame
@@ -151,12 +151,12 @@ func check():
 	await process_frame
 	snapshot("push")
 	game.reset_checkpoint()
-	assert(game.met and not game.filled and game.bottle == 1640)
+	assert(game.met and not game.filled and game.bottle == 1640 and game.hero == 212)
 	walk(game,750,true)
 	assert(game.box > game.BEAM_X+game.BEAM_HALF_WIDTH and not game.reflected and not game.done)
 	game.reset_checkpoint()
 	assert(game.box == game.BOX_START and game.blink > 0 and game.met)
-	walk(game,440,true)
+	walk(game,545,true)
 	assert(game.box > game.BOX_START and game.box < game.BEAM_X)
 	assert(is_equal_approx(game.hero,game.box-game.BOX_STOP))
 	await process_frame
@@ -212,15 +212,27 @@ func check():
 	assert(progress > game.bridge and game.bridge > 0)
 	game.reset_checkpoint()
 	assert(game.saved and game.reflected and game.bridge == 0 and game.blink > 0)
+	# All hazards use the same middle lamp, even after the swing.
+	for obstacle in [4430,5030,6110,7000,game.SPIKES.x+1,game.LAST_PIT.x+8]:
+		game.hero = obstacle
+		game.bridge = 1
+		game.unlocked = true
+		game.door_lift = 1
+		game.swing_passed = obstacle > game.SWING_GAP.y
+		for i in 125:
+			game.step(1.0/60,0,false)
+			if game.dropping > 0:
+				break
+		assert(game.dropping > 0,str(obstacle))
+		for i in 27:
+			game.step(1.0/60,0,false)
+		assert(game.hero == game.LAMP_X-70 and game.blink > 0 and game.saved)
+		assert(game.bridge == 0 and not game.unlocked and not game.swing_passed)
 	run_to(game,game.HURDLES[0]-42)
 	jump(game)
 	run_to(game,game.BRIDGE-95)
 	walk(game,115,true)
 	assert(game.bridge == 1)
-	run_to(game,4430)
-	assert(game.dropping > 0)
-	walk(game,27,false)
-	assert(game.dropping == 0 and game.bridge == 1)
 	run_to(game,4350)
 	jump(game)
 	walk(game,100,false)
@@ -240,18 +252,10 @@ func check():
 	walk(game,1,false)
 	walk(game,1,true)
 	assert(game.unlocked)
-	run_to(game,5030)
-	assert(game.dropping > 0)
-	walk(game,27,false)
-	assert(game.unlocked and game.door_lift == 1)
 	run_to(game,4950)
 	jump(game)
 	run_to(game,5250)
 	jump(game)
-	run_to(game,6110)
-	assert(game.dropping > 0)
-	walk(game,27,false)
-	assert(game.hero < 5600 and game.hero >= game.RAMP_START)
 	run_to(game,6030)
 	assert(game.surface_y(game.hero) < game.GROUND-220)
 	jump(game)
@@ -260,23 +264,12 @@ func check():
 	await process_frame
 	snapshot("hill")
 	run_to(game,7000)
-	for i in 135:
-		game.step(1.0/60,0,false)
-		if game.dropping > 0:
-			break
-	assert(game.dropping > 0)
-	walk(game,27,false)
-	assert(game.hero == game.ROPE_START-55 and game.balance_time == 0)
 	run_to(game,game.ROPE_GATE_STOP)
 	assert(game.rope_gate_clearance() < 116)
 	walk(game,20,false)
 	assert(game.hero == game.ROPE_GATE_STOP and game.balance_time > 0 and game.dropping == 0)
 	run_to(game,game.ROPE_GATE+55)
 	assert(game.hero > game.ROPE_GATE)
-	run_to(game,game.SPIKES.x+1)
-	assert(game.dropping > 0)
-	walk(game,27,false)
-	assert(game.hero == game.SPIKES.x-125)
 	run_to(game,game.SPIKES.x-68)
 	jump(game)
 	run_to(game,game.SPIKES.y+25)
@@ -304,12 +297,6 @@ func check():
 	assert(saw_friend_on_rope and game.friend_crossed)
 	assert(game.swing_passed and not game.swinging)
 	assert(game.hero == game.HURDLES[2]-42)
-	jump(game)
-	run_to(game,game.LAST_PIT.x+8)
-	assert(game.dropping > 0)
-	walk(game,27,false)
-	assert(game.swing_passed and game.friend_crossed and game.hero == game.SWING_GAP.y+105)
-	run_to(game,game.HURDLES[2]-42)
 	jump(game)
 	run_to(game,game.LAST_PIT.x-68)
 	jump(game)

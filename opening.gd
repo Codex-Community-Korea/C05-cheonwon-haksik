@@ -110,10 +110,12 @@ func advance_intro(dt,axis,action):
 				phase = Phase.ROAD
 				elapsed = 0
 		Phase.ROAD:
+			blink = maxf(0,blink-dt)
 			if dropping > 0:
 				dropping += dt
 				if dropping >= .55:
 					hero = road_retry_x
+					blink = .65
 					camera = clampf(hero-830,0,POST-1570)
 					dropping = 0
 					altitude = 0
@@ -134,7 +136,7 @@ func advance_intro(dt,axis,action):
 					jump_buffer = 0
 					chime(130)
 					break
-				if hero >= gap.y+35 and altitude == 0:
+				if gap == ROAD_GAPS[1] and hero >= gap.y+35 and altitude == 0:
 					road_retry_x = maxf(road_retry_x,gap.y+35)
 			if hero>565 or elapsed>4:
 				show_controls = false
@@ -237,6 +239,7 @@ func road(light,lit):
 	if lit:
 		halo(POST-camera,FLOOR-203,615,615,Color(1,1,1,smoothstep(0,2.7,elapsed)))
 	halo(light.x,light.y,165,155,Color(1,1,1,.82))
+	checkpoint_lantern(ROAD_GAPS[1].y+35,road_retry_x > 436 and blink < .32)
 	lamp(POST,false)
 	if lit:
 		halo(POST-camera,MIRROR_Y,310,310,Color(1,1,1,smoothstep(0,2.7,elapsed)))
