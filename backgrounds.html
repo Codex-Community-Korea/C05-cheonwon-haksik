@@ -24,7 +24,7 @@ const scenes=['campus','library','lab','city'].map((name,i)=>{
     img.src='assets/backgrounds/'+file+'.png'
     return img
   }
-  return [asset('0'+(i+1)+'-'+name),asset('near'+(i+1))]
+  return [asset('0'+(i+1)+'-'+name+(i?'-wide':'')),i?null:asset('near1')]
 })
 let stage=0,target=0,x=0
 function select(i){
@@ -32,7 +32,7 @@ function select(i){
   buttons.forEach((b,k)=>b.setAttribute('aria-pressed',k===i))
 }
 buttons.forEach((b,i)=>b.onclick=()=>select(i))
-select(0)
+select(Math.max(0,['1','2','3','4'].indexOf(location.hash.slice(1))))
 function point(e){target=2*e.offsetX/canvas.clientWidth-1}
 canvas.onpointermove=canvas.onpointerdown=point
 window.onkeydown=e=>{
@@ -60,7 +60,7 @@ function dust(t,near){
   c.save()
   c.fillStyle='#fff9df'
   c.shadowColor='#fff1bf';c.shadowBlur=near?16:5
-  for(let i=1;i<=(near?22:48);i++){
+  for(let i=1;i<=(near?10:32);i++){
     const u=i*343.7+Math.sin(t*.45+i)*28-x*(near?245:70)
     const v=(i*173.3+t*(near?15:7))%880-30
     c.globalAlpha=.34+.23*Math.sin(t*.62+i)
@@ -74,20 +74,21 @@ function render(ms){
   x+=(target-x)*.07
   const [far,near]=scenes[stage]
   const y=646
-  c.drawImage(far,-41-x*35,y-[644,648,655,655][stage]*1.043,2014,849)
+  if(stage===1)c.drawImage(far,-36-x*34,-23,2004,835)
+  else c.drawImage(far,-104-x*102,stage?0:-70,2140,stage?892:902)
   gradient(0,y,'#28234424','#4939610a')
   const drift=110*Math.sin(t*.16)-x*56
   const tint=['#fff2e6','#e4efff','#ffedce','#eadfff'][stage]
-  haze(990+drift*.35,330,720,420,tint+'42')
-  haze(520+drift,530,820,116,tint+'58')
-  haze(1510-drift,590,770,92,tint+'50')
+  haze(990+drift*.35,330,720,420,tint+'24')
+  haze(520+drift,530,820,116,tint+'34')
+  haze(1510-drift,590,770,92,tint+'31')
   dust(t,false)
   // Anchor the props slightly behind the walking surface.
-  c.drawImage(near,-148-x*140,-32,2227,667)
+  if(near)c.drawImage(near,-422-x*160,-435,2776,1081)
   gradient(618,y,'#13122500','#12112788')
   gradient(y,814,['#345e4d','#416582','#976236','#544e79'][stage],'#111526')
   c.save()
-  c.strokeStyle='#10132326';c.lineWidth=2
+  c.strokeStyle=stage===3||stage===0?'transparent':'#10132326';c.lineWidth=2
   for(let i=-11;i<=11;i++){
     const dx=i*144-x*180
     c.beginPath();c.moveTo(966+dx,y)

@@ -1,5 +1,14 @@
 extends Node2D
 
+const VISTAS = [
+	preload("res://assets/backgrounds/02-library-wide.png"),
+	preload("res://assets/backgrounds/03-lab-wide.png"),
+	preload("res://assets/backgrounds/04-city-wide.png")
+]
+var preview := -1
+var pan := 0.0
+var preview_time := 0.0
+
 const SKY = preload("res://assets/backgrounds/01-campus.png")
 const TREES = preload("res://assets/backgrounds/near1.png")
 const INK = Color("111b20")
@@ -7,7 +16,7 @@ const GROUND = 844
 const GAP = 2130.0
 const END = 3180.0
 var hero := 340.0
-var friend_x := 855.0
+var friend_x := 915.0
 var bottle := 1640.0
 var camera := 0.0
 var stride := 0.0
@@ -20,6 +29,16 @@ var done := false
 var fall := 0.0
 var blink := 0.0
 var push := false
+var altitude := 0.0
+var lift := 0.0
+var jump_buffer := 0.0
+var windup := 0.0
+var landing := 0.0
+var impact_x := 0.0
+var greeting := 0.0
+var effort := 0.0
+var friend_stride := 0.0
+var friend_motion := 0.0
 var font := SystemFont.new()
 var glow := GradientTexture2D.new()
 
@@ -54,7 +73,14 @@ func chime(hz:float):
 
 func _unhandled_key_input(event):
 	if event.pressed and not event.echo:
-		if event.keycode == KEY_R:
+		if event.keycode >= KEY_1 and event.keycode <= KEY_4:
+			preview = event.keycode - KEY_2
+			pan = 0
+		elif preview >= 0 and event.keycode == KEY_ESCAPE:
+			preview = -1
+		elif preview < 0 and event.keycode in [KEY_SPACE,KEY_UP] and not done:
+			jump_buffer = .13
+		elif event.keycode == KEY_R and preview < 0:
 			if done:
 				get_tree().reload_current_scene()
 			else:
@@ -64,8 +90,18 @@ func _unhandled_key_input(event):
 			DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_WINDOWED if full else DisplayServer.WINDOW_MODE_FULLSCREEN)
 
 func reset_checkpoint():
+	altitude = 0
+	lift = 0
+	jump_buffer = 0
+	windup = 0
+	landing = 0
+	greeting = 0
+	effort = 0
+	push = false
+	stride = 0
+	friend_motion = 0
 	hero = 810 if met else 340
-	friend_x = 960 if met else 855
+	friend_x = 960 if met else 915
 	bottle = 1640
 	speed = 0
 	face = 1
@@ -76,27 +112,63 @@ func reset_checkpoint():
 
 func _physics_process(dt):
 	var axis = Input.get_axis("ui_left","ui_right")
+	if preview >= 0:
+		pan = clampf(pan+axis*dt*.65,-1,1)
+		preview_time += dt
+		queue_redraw()
+		return
 	step(dt,axis,Input.is_key_pressed(KEY_E))
+
+func advance_jump(dt:float):
+	landing = maxf(0,landing-dt)
+	if windup > 0:
+		windup = maxf(0,windup-dt)
+		if windup == 0:
+			lift = 850
+	elif jump_buffer > 0 and altitude == 0 and greeting == 0 and not push:
+		windup = .075
+		jump_buffer = 0
+		landing = 0
+	jump_buffer = maxf(0,jump_buffer-dt)
+	if altitude > 0 or lift > 0:
+		lift -= dt*(2050 if lift > 0 else 2540)
+		altitude = maxf(0,altitude+lift*dt)
+		if altitude == 0:
+			lift = 0
+			landing = .32
+			impact_x = hero
 
 func step(dt:float,axis:float,action:bool):
 	clock += dt
 	blink = maxf(0,blink-dt)
+	greeting = maxf(0,greeting-dt)
+	if not done:
+		advance_jump(dt)
+	else:
+		landing = maxf(0,landing-dt)
+	var grounded = altitude == 0 and windup == 0
 	push = false
 	if not done:
 		var prev = hero
-		speed = move_toward(speed,axis*350,dt*2600)
+		if greeting > 0:
+			axis = 0
+		speed = move_toward(speed,axis*350,dt*(2600 if grounded else 1550))
 		if axis != 0:
 			face = signf(axis)
 		hero = maxf(110,hero+dt*speed)
 		if not met:
 			hero = minf(hero,785)
-			if hero >= 690 and action:
+			if hero >= 690 and action and grounded:
 				met = true
+				greeting = .78
+				face = 1
+				speed = 0
 				chime(523)
 		if not filled and hero >= bottle-82:
-			push = action and axis > 0
+			push = action and axis > 0 and grounded
 			if push:
-				bottle = minf(GAP,bottle+dt*174)
+				bottle = minf(GAP,bottle+dt*174*smoothstep(.2,.85,effort))
+			speed = 0
 			hero = bottle-82
 			if bottle >= GAP:
 				filled = true
@@ -105,17 +177,22 @@ func step(dt:float,axis:float,action:bool):
 			fall = minf(1,fall+dt*2.4)
 			if fall < 1:
 				hero = minf(hero,GAP-82)
-			if hero >= END:
+			hero = minf(END,hero)
+			if hero >= END and grounded:
 				done = true
 				chime(784)
 		stride += absf(hero-prev)*.048
 		if absf(hero-prev)<.1:
 			stride = lerpf(stride,roundf(stride/PI)*PI,dt*12)
-		if met:
+		var old_friend = friend_x
+		if met and greeting == 0:
 			var goal = maxf(965,hero+172)
 			if hero < GAP+130:
 				goal = minf(goal,1430) if hero < 1450 else hero-130
 			friend_x = move_toward(friend_x,goal,dt*430)
+		friend_stride += absf(friend_x-old_friend)*.045
+		friend_motion = move_toward(friend_motion,1 if old_friend != friend_x else 0,dt*10)
+	effort = move_toward(effort,1 if push else 0,dt*7)
 	camera = lerpf(camera,clampf(hero-645,0,2110),1-exp(-dt*5))
 	queue_redraw()
 
@@ -128,24 +205,48 @@ func line(a,b,width,col=INK):
 	draw_circle(b,width*.5,col)
 
 func figure(px,friend):
-	var wave = friend and not met
-	var gait = 0.0 if wave or done else sin(stride+(.6 if friend else 0.0))
-	var lean = 9 if push and not friend else 0
-	var bob = absf(gait)*4+sin(clock*3)*1.6
-	var col = INK if not friend else Color("344648") if met else Color("1e3031")
-	if friend and done:
-		col = Color("607367")
-	draw_set_transform(Vector2(px-camera,GROUND),0,Vector2(-1 if wave else 1 if friend else face,1))
-	halo(0,0,144,17,Color(0,0,0,.58))
+	var wave = friend and (not met or greeting > 0)
+	var height = 0.0 if friend else altitude
+	var air = smoothstep(0,82,height)
+	var brace = 0.0 if friend else smoothstep(0,1,effort)
+	var hello = 1.0 if wave else smoothstep(0,.14,minf(greeting,.78-greeting))
+	var gait = sin(friend_stride)*friend_motion if friend else sin(stride)*(1-air)
+	var crouch = 0.0
+	if not friend:
+		crouch = sin(PI*clampf((.32-landing)/.21,0,1))*15 if landing>0 else 0.0
+		if windup > 0:
+			crouch = 16*sin(PI*(1-windup/.075))
+	var lean = 18*brace+air*7+crouch*.45+absf(gait)*3
+	var bob = absf(gait)*4+sin(clock*3)*1.6+crouch+brace*10
+	var col = Color("101316") if friend else INK
+	halo(px-camera,GROUND,144+height*.32,17,Color(0,0,0,.58-height*.0024))
+	draw_set_transform(Vector2(px-camera,GROUND-height),0,Vector2(-1 if wave else 1 if friend else face,1))
+	if not friend:
+		var rear = Vector2(lean+gait*24+air*38,-69+bob-air*44)
+		rear = rear.lerp(Vector2(46,-91),brace)
+		line(Vector2(lean,-104+bob),rear,15,Color("650f26"))
+		draw_circle(rear,7,INK)
 	for side in [-1,1]:
-		var foot = Vector2(side*gait*23,-6-maxf(0,side*cos(stride))*absf(gait)*10)
-		var knee = Vector2(4+foot.x*.55,-35)
+		var phase = friend_stride if friend else stride
+		var foot = Vector2(side*gait*23-brace*13,-6-maxf(0,side*cos(phase))*absf(gait)*10)
+		foot = foot.lerp(Vector2(18,-34) if side==1 else Vector2(-32,-20),air)
+		var knee = Vector2(4+foot.x*.55+crouch*.85+brace*10,-35+bob*.5)
+		knee = knee.lerp(Vector2(31,-60) if side==1 else Vector2(-9,-39),air)
 		line(Vector2(side*6,-65+bob),knee,18,col)
 		line(knee,foot,14,col)
-		line(foot,foot+Vector2(10,1),10,col)
+		line(foot,foot+Vector2(10,1+air*6),10,col)
 	var neck = Vector2(lean,-112+bob)
-	line(Vector2(0,-69+bob),neck,40,col)
-	line(neck+Vector2(-18,8),Vector2(-21,-76+bob),21,col)
+	if friend:
+		line(Vector2(0,-69+bob),neck,40,col)
+		line(neck+Vector2(-18,8),Vector2(-21,-76+bob),21,col)
+	else:
+		var hem = Vector2(0,-59+bob)
+		draw_colored_polygon(PackedVector2Array([
+			neck+Vector2(-16,-6),neck+Vector2(16,-6),neck+Vector2(24,10),
+			hem+Vector2(21,0),hem+Vector2(-21,0),neck+Vector2(-24,10)]),Color("ac1435"))
+		line(hem+Vector2(-19,0),hem+Vector2(19,0),8,Color("580f25"))
+		line(hem+Vector2(-19,0),hem+Vector2(19,0),2,Color("f6dfc6"))
+		line(neck+Vector2(19,10),hem+Vector2(17,-4),2,Color("720f29"))
 	var head = neck+Vector2(3,-28)
 	draw_circle(head,23,col)
 	draw_circle(head+Vector2(-4,-6),24,col)
@@ -156,23 +257,38 @@ func figure(px,friend):
 	else:
 		for j in 5:
 			line(head+Vector2(-16+j*8,-17),head+Vector2(-21+j*9,-25-j%2*4),6,col)
-		line(neck+Vector2(-14,-1),neck+Vector2(14,1),6,Color("873d47"))
-		line(neck+Vector2(-14,0),neck+Vector2(-46,7+sin(clock*5)*4),7,Color("873d47"))
+		line(neck+Vector2(-14,-1),neck+Vector2(14,1),9,Color("720f29"))
+		line(neck+Vector2(-14,-1),neck+Vector2(14,1),2,Color("f6dfc6"))
 	var elbow = neck+Vector2(-gait*13,27)
 	var hand = neck+Vector2(-gait*32+6,48)
-	if wave:
-		elbow = neck+Vector2(36,-12)
-		hand = elbow+Vector2(sin(clock*6)*10,-34)
-	elif push and not friend:
-		elbow = neck+Vector2(21,9)
-		hand = neck+Vector2(43,12)
-	line(neck,elbow,18,col)
-	line(elbow,hand,14,col)
-	line(hand,hand.lerp(elbow,.2),4,col.lightened(.32))
+	elbow = elbow.lerp(neck+Vector2(-29,10),air)
+	hand = hand.lerp(elbow+Vector2(-17,19+lift*.01),air)
+	elbow = elbow.lerp(neck+Vector2(39,-8),hello)
+	hand = hand.lerp(elbow+Vector2(6+sin(clock*13)*12,-31),hello)
+	elbow = elbow.lerp(Vector2(23,-68+gait*3),brace)
+	hand = hand.lerp(Vector2(45,-72),brace)
+	if friend:
+		line(neck,elbow,18,col)
+		line(elbow,hand,14,col)
+	else:
+		var shoulder = neck+Vector2(-6,10)
+		var cuff = hand.lerp(elbow,.24)
+		line(shoulder,elbow,22,Color("870f2d"))
+		line(elbow,cuff,18,Color("870f2d"))
+		draw_circle(hand,7,col)
+		line(cuff,cuff.lerp(elbow,.12),15,Color("5e1226"))
+		var across = (elbow-hand).normalized().orthogonal()*7
+		line(cuff-across,cuff+across,2,Color("f6dfc6"))
+		var k = shoulder+Vector2(0,3)
+		var d = -1 if face < 0 else 1
+		for s in [-1,1]:
+			line(k+Vector2(-4*d,0),k+Vector2(5*d,6*s),3,Color("fff1da"))
+		line(k+Vector2(-4*d,-6),k+Vector2(-4*d,6),3,Color("fff1da"))
 	draw_set_transform(Vector2.ZERO)
 
 func lamp(wx,on):
-	var x = wx-camera
+	var x = 0
+	draw_set_transform(Vector2(wx-camera,GROUND*.22),0,Vector2(.78,.78))
 	var y = GROUND-390
 	var steel = Color("243437")
 	draw_rect(Rect2(x-6,y,12,390),steel)
@@ -188,6 +304,7 @@ func lamp(wx,on):
 		halo(x,y-29,180,180,Color(1,.96,.71,.95))
 		halo(x,GROUND,490,78,Color(1,.91,.65,.38))
 		draw_circle(Vector2(x,y-30),19,Color("fffde0"))
+	draw_set_transform(Vector2.ZERO)
 
 func path_segment(left,right):
 	var w = right-left
@@ -202,7 +319,8 @@ func puzzle():
 	draw_rect(Rect2(x-61,GROUND,122,240),Color("080f15"))
 	path_segment(-50,GAP-61)
 	path_segment(GAP+61,4200)
-	draw_set_transform(Vector2(bottle-camera,GROUND+fall*172),0,Vector2(1+fall,1))
+	var height = .76
+	draw_set_transform(Vector2(bottle-camera,GROUND+fall*172*height),0,Vector2(1+fall,height))
 	draw_rect(Rect2(-32,-105,64,105),INK)
 	draw_circle(Vector2(0,-105),32,INK)
 	draw_rect(Rect2(-13,-161,26,56),INK)
@@ -216,18 +334,61 @@ func caption(msg,x,y,size,color):
 	var w = font.get_string_size(msg,HORIZONTAL_ALIGNMENT_LEFT,-1,size).x
 	draw_string(font,Vector2(x-w/2,y),msg,HORIZONTAL_ALIGNMENT_LEFT,-1,size,color)
 
+func draw_vista():
+	var width = [2112,2448,2352][preview]
+	var left = (1920-width)*(.5+pan*.5)
+	var tint = [Color("39516b"),Color("754932"),Color("494361")][preview]
+	draw_texture_rect(VISTAS[preview],Rect2(left,0,width,width*809.0/1942),false,Color("dcdbe2"))
+	draw_rect(Rect2(0,GROUND,1920,240),tint.darkened(.42))
+	halo(960-pan*310,GROUND,3100,230,tint.lightened(.35)*Color(1,1,1,.45))
+	halo(970+sin(preview_time*.19)*145-pan*210,710,2140,310,Color(1,.95,.94,.15))
+	for i in 68:
+		var depth = i%4
+		var x = fposmod(i*357.1-pan*(200+depth*95)+sin(i+preview_time*.44)*50,2040)-60
+		var y = fposmod(i*93.7+preview_time*(14+depth*8),940)-45
+		var color = Color("ffda87") if preview == 1 else Color("fff9ed")
+		color.a = .48+.29*sin(i+preview_time*.7)
+		if depth == 3:
+			halo(x,y,36,36,color*Color(1,1,1,.38))
+		draw_circle(Vector2(x,y),1+depth*.8,color)
+	var title = ["2학년    여름의 열람실","3학년    가을의 연구실","4학년    겨울의 서울"][preview]
+	caption(title,960,958,34,Color("fff7ea"))
+	caption("←  →   둘러보기       2  3  4   배경 전환       1   게임 복귀",960,1022,23,Color("d8d6df"))
+
 func _draw():
+	if preview >= 0:
+		draw_vista()
+		return
 	draw_texture_rect(SKY,Rect2(-124-camera*.215,-5,2550,1080),false,Color("d8d9e1"))
 	halo(840+sin(clock*.18)*180,695,2330,360,Color(1,.98,.91,.49))
-	for i in 3:
-		draw_texture_rect(TREES,Rect2(-175-camera*.65+i*2260,-74,2260,923),false,Color("c6c4ce"))
+	# Keep the near trees at the ends of the walk, clear of the central skyline.
+	var edge = TREES.get_width()*.24
+	for side in [0,1]:
+		var src = Rect2(side*(TREES.get_width()-edge),0,edge,TREES.get_height())
+		var dst = Rect2(-48+side*3072-camera*.65,308,316,540)
+		var tint = Color("babec3cb")
+		var clear = Color(tint,0)
+		var points = PackedVector2Array()
+		var uv = PackedVector2Array()
+		for v in [Vector2.ZERO,Vector2.RIGHT,Vector2(1,.28),Vector2(0,.28)]:
+			points.append(dst.position+dst.size*v)
+			uv.append((src.position+src.size*v)/TREES.get_size())
+		draw_polygon(points,PackedColorArray([clear,clear,tint,tint]),uv,TREES)
+		draw_texture_rect_region(TREES,Rect2(points[3],dst.size*Vector2(1,.72)),
+			Rect2(uv[3]*TREES.get_size(),src.size*Vector2(1,.72)),tint)
 	puzzle()
 	lamp(212,met or blink<.32)
-	lamp(895,met and blink<.32)
+	lamp(977,met and blink<.32)
 	lamp(3310,done)
 	figure(friend_x,true)
 	figure(hero,false)
-	for i in 124:
+	if landing > 0:
+		var age = 1-landing/.32
+		for i in 12:
+			var offset = (1 if i%2 else -1)*(14+age*(32+i*5))
+			var rise = sin(age*PI)*(9+i%5*6)
+			draw_circle(Vector2(impact_x-camera+offset,GROUND-rise),2+i%3,Color(1,.91,.73,.7*(1-age)))
+	for i in 72:
 		var k = i%4
 		var x = fposmod(i*357.1-camera*(.25+k*.32)-clock*(12+k*4)+34*sin(clock*.7+i),2040)-60
 		var y = fposmod(i*93.7+clock*(14+k*8),1190)-56
@@ -239,9 +400,11 @@ func _draw():
 			halo(x,y,42,42,Color(1,.96,.72,.24))
 			draw_circle(Vector2(x,y),1+k,Color(1,.99,.87,.59+.32*sin(clock+i)))
 	halo(960,1110,2700,470,Color(.02,.06,.09,.8))
-	var msg = "←   →    걸어가기"
+	var msg = "←   →    걷기       Space / ↑    점프"
 	if not met and hero >= 650:
 		msg = "E    친구에게 인사하기"
+	elif greeting > 0:
+		msg = "같이 가자!"
 	elif met:
 		msg = "E  +  →    길게 눌러 병 밀기" if hero > 1250 and not filled else "→    다음 가로등까지"
 	if done:

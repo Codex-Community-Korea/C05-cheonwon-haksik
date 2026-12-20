@@ -10,12 +10,48 @@ func check():
 	await process_frame
 	await process_frame
 	snapshot("start")
+	var key = InputEventKey.new()
+	key.pressed = true
+	for code in [KEY_2,KEY_3,KEY_4]:
+		key.keycode = code
+		game._unhandled_key_input(key)
+		game._physics_process(.016)
+		await process_frame
+		await process_frame
+		snapshot("vista"+str(game.preview))
+	key.keycode = KEY_1
+	game._unhandled_key_input(key)
+	assert(game.preview == -1 and game.hero == 340)
+	key.keycode = KEY_SPACE
+	game._unhandled_key_input(key)
+	walk(game,27,false)
+	assert(game.altitude > 150)
+	await process_frame
+	await process_frame
+	snapshot("jump")
+	walk(game,27,false)
+	assert(game.altitude == 0 and game.landing > 0)
+	await process_frame
+	await process_frame
+	snapshot("land")
 	walk(game,200,false)
 	assert(not game.met and game.hero == 785)
 	walk(game,1,true)
+	walk(game,18,false)
+	await process_frame
+	await process_frame
+	snapshot("wave")
 	walk(game,200,false)
 	assert(game.met and game.bottle == 1640)
+	key.keycode = KEY_UP
+	game._unhandled_key_input(key)
+	walk(game,35,true)
+	assert(game.altitude > 0 and not game.push and game.bottle == 1640 and game.hero <= 1558)
+	walk(game,28,false)
 	walk(game,40,true)
+	await process_frame
+	await process_frame
+	snapshot("brace")
 	var pos = game.bottle
 	walk(game,45,false)
 	assert(game.bottle == pos and pos > 1640)
