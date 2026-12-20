@@ -1,4 +1,4 @@
-extends "res://spring.gd"
+extends "res://library.gd"
 
 enum Phase { EXIT, ROAD, LIGHT, SPRING, LIBRARY, LAB, CITY }
 const POST = 2680.0
@@ -38,8 +38,16 @@ var road_retry_x := 436.0
 var overlay := ColorRect.new()
 var shade := ShaderMaterial.new()
 
+func room_width() -> float:
+	return LIBRARY_WIDTH if phase == Phase.LIBRARY else ROOM_LENGTH
+
+func room_lamp() -> float:
+	return room_width()-335
+
 func surface_y(wx:float) -> float:
-	if phase in [Phase.LIBRARY, Phase.LAB, Phase.CITY]:
+	if phase == Phase.LIBRARY:
+		return library_floor(wx)
+	if phase in [Phase.LAB, Phase.CITY]:
 		return GROUND
 	if phase != Phase.SPRING:
 		for i in ROAD_GAPS.size():
@@ -103,7 +111,7 @@ func _unhandled_key_input(event):
 		return
 	if (phase == Phase.SPRING and fade == 0 and not done) or (event is InputEventKey and event.keycode == KEY_F11):
 		super(event)
-	elif ending_time < 0 and (door_time < 0 or door_depth == 1) and phase in [Phase.ROAD, Phase.LIBRARY, Phase.LAB, Phase.CITY] and not done and fade == 0 and event is InputEventKey and event.pressed and not event.echo:
+	elif flight < 0 and dropping == 0 and ending_time < 0 and (door_time < 0 or door_depth == 1) and phase in [Phase.ROAD, Phase.LIBRARY, Phase.LAB, Phase.CITY] and not done and fade == 0 and event is InputEventKey and event.pressed and not event.echo:
 		if event.keycode == KEY_DOWN:
 			begin_slide()
 		elif event.keycode in [KEY_UP,KEY_SPACE]:
@@ -131,6 +139,7 @@ func skip_stage():
 		return
 	if fade == 0:
 		phase = next_stage()
+	reset_library()
 	ending_time = -1.0
 	shade.set_shader_parameter("whiteout",-1.0)
 	door_time = -1.0
@@ -219,7 +228,7 @@ func advance_passage(dt):
 		motion.advance(dt,0,0,false,false)
 		friend_motion = move_toward(friend_motion,0,dt*8)
 		var slide = smoothstep(.75,TRANSITION_TIME,passage_time)
-		var exit_lamp = END+75 if phase == Phase.SPRING else ROOM_EXIT
+		var exit_lamp = END+75 if phase == Phase.SPRING else room_lamp()
 		camera = lerpf(departure_camera,exit_lamp-START_LAMP,slide)
 		hero = lerpf(departure_hero,exit_lamp-START_OFFSET,slide)
 		friend_x = lerpf(departure_friend,exit_lamp-START_OFFSET-FOLLOW_GAP,slide)
@@ -249,19 +258,24 @@ func advance_room(dt,axis,action):
 		return
 	var pressed = action and not held
 	held = action
+	if phase == Phase.LIBRARY and library_step(dt,pressed):
+		camera = lerpf(camera,clampf(hero-740,0,room_width()-1920),1-exp(-dt*5))
+		return
 	var before = hero
 	advance_jump(dt)
 	move_runner(dt,axis,ROOM_SPEED[phase],2200,action)
-	var limit = ROOM_EXIT-75
+	var limit = room_lamp()-75
 	if phase == Phase.CITY:
 		limit = DOOR_CONTACT if door_depth == 1 else DOOR_STOP
 	hero = clampf(hero+speed*dt,90,limit)
-	if phase != Phase.CITY and pressed and hero >= ROOM_EXIT-120 and altitude == 0 and windup == 0:
+	if phase == Phase.LIBRARY:
+		check_library_floor()
+	if phase != Phase.CITY and pressed and hero >= room_lamp()-120 and altitude == 0 and windup == 0:
 		done = true
-		arrive(ROOM_EXIT)
+		arrive(room_lamp())
 	motion.advance(dt,absf(hero-before),speed,false,altitude>0)
 	if door_depth == 1:
-		camera = lerpf(camera,clampf(hero-740,0,ROOM_LENGTH-1920),1-exp(-dt*5))
+		camera = lerpf(camera,clampf(hero-740,0,room_width()-1920),1-exp(-dt*5))
 		if hero >= DOOR_CONTACT:
 			ending_time = 0
 			speed = 0
@@ -278,7 +292,7 @@ func advance_room(dt,axis,action):
 		friend_face = signf(gap)
 	friend_stride += absf(friend_x-old)*.045
 	friend_motion = move_toward(friend_motion,1 if old!=friend_x else 0,dt*9)
-	camera = lerpf(camera,clampf(hero-740,0,ROOM_LENGTH-1920),1-exp(-dt*5))
+	camera = lerpf(camera,clampf(hero-740,0,room_width()-1920),1-exp(-dt*5))
 	if phase == Phase.CITY and hero >= DOOR_STOP:
 		door_time = 0
 		door_friend_start = friend_x
@@ -433,16 +447,18 @@ func draw_dining_door():
 
 func _draw():
 	if phase in [Phase.LIBRARY, Phase.LAB, Phase.CITY]:
-		var scroll = clampf(2*camera/(ROOM_LENGTH-1920)-1,-1,1)
+		var scroll = clampf(2*camera/(room_width()-1920)-1,-1,1)
 		draw_vista(phase-Phase.LIBRARY,scroll,clock)
 		if phase == Phase.CITY:
 			lamp(FINAL_LAMP,ending_time >= .55)
 			draw_dining_door()
 		else:
-			lamp(ROOM_EXIT,done)
-		lamp(START_LAMP,true)
+			if phase == Phase.LIBRARY:
+				draw_library()
+			lamp(room_lamp(),done)
+		lamp(START_LAMP,blink < .2 or blink > .4)
 		if door_depth < 1:
-			draw_friend(door_depth)
+			draw_friend(door_depth,false)
 		draw_hero()
 		return
 	if phase==Phase.SPRING:

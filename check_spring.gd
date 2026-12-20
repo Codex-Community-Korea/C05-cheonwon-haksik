@@ -354,7 +354,41 @@ func check():
 	await process_frame
 	await process_frame
 	snapshot("library")
-	for i in 540:
+	for i in 120:
+		game.advance_room(1.0/60,1,false)
+	assert(game.hero < game.dock(0) and game.dropping == 0)
+	for index in 2:
+		for i in 400:
+			if game.hero >= game.dock(index):
+				break
+			game.advance_room(1.0/60,1,false)
+		game.advance_room(1.0/60,0,true)
+		assert(game.flight == index)
+		for i in 180:
+			game.advance_room(1.0/60,0,true)
+		assert(game.flight == index and game.paper_height > 100)
+		game.queue_redraw()
+		await process_frame
+		await process_frame
+		snapshot("paper"+str(index))
+		if index == 1:
+			assert(game.library_saved)
+			game.advance_room(1.0/60,0,false)
+			game.advance_room(1.0/60,0,true)
+			for i in 150:
+				game.advance_room(1.0/60,0,false)
+			assert(game.hero == game.DESK_LAMP and game.flight == -1)
+			for i in 70:
+				game.advance_room(1.0/60,1,false)
+			game.advance_room(1.0/60,0,true)
+			assert(game.flight == 1)
+			for i in 180:
+				game.advance_room(1.0/60,0,false)
+		for i in 270:
+			game.advance_room(1.0/60,0,false)
+		game.advance_room(1.0/60,0,true)
+		assert(game.flight == -1 and game.delivered == index+1)
+	for i in 160:
 		game.advance_room(1.0/60,1,false)
 	assert(not game.done and game.hero-game.camera > 1450)
 	game.advance_room(1.0/60,0,true)

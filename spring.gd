@@ -199,6 +199,7 @@ const LOWER_RECT = Rect2(1650,160,198,515)
 const Motion = preload("res://motion.gd")
 var motion = Motion.new()
 const SLIDE_DURATION = 0.76
+var surf := 0.0
 var slide_left := 0.0
 var slide_direction := 1.0
 
@@ -708,6 +709,11 @@ func draw_hero():
 	var slide = slide_weight()
 	if slide > 0:
 		motion.slide_pose(p,slide,slide_left)
+	if surf > 0:
+		var stance = [Vector2(0,-64),Vector2(26,-39),Vector2(33,-8),Vector2(48,-4),
+			Vector2(-3,-33),Vector2(-31,-8),Vector2(-16,-4)]
+		for i in stance.size():
+			p[i] = p[i].lerp(stance[i],surf)
 	var hip = p[0]
 	if carrying_lantern:
 		hip.y += 49*lantern_lower
@@ -717,9 +723,10 @@ func draw_hero():
 	var brace = smoothstep(0,1,effort)
 	var tilt = clampf((p[7].x-hip.x)*.006,-.1,.18)+brace*(-.32 if pulling_box else .14)
 	tilt = lerpf(tilt,-.58 + .86*(1.-smoothstep(.08,.33,slide_left)),slide)
+	tilt = lerpf(tilt,.14+.08*sin(clock*3),surf)
 	var neck = hip+Vector2(0,-57).rotated(tilt)
 	var jump = 1.0 if pose_altitude>0 or windup>0 else landing/.32
-	var pocket = (1.-slide)*(1-motion.weight)*(1-brace)*(1-jump)
+	var pocket = (1.-surf)*(1.-slide)*(1-motion.weight)*(1-brace)*(1-jump)
 	for leg in [1,4]:
 		var shade = Color("141417") if leg==1 else Color("29282b")
 		var ankle = p[leg+1]
@@ -747,6 +754,11 @@ func draw_hero():
 		else:
 			elbow = elbow.lerp(Vector2(reach*.64,hip.y-26 if arm==8 else hip.y-19),brace)
 			wrist = wrist.lerp(Vector2(reach,-99 if arm==8 else -91),brace)
+		if surf > 0:
+			var side = -1 if front else 1
+			var balance = sin(clock*3)*side*8
+			elbow = elbow.lerp(shoulder+Vector2(side*27,12+balance),surf)
+			wrist = wrist.lerp(shoulder+Vector2(side*52,9+balance*2),surf)
 		var holding = carrying_lantern and front and not lantern_released
 		if holding:
 			var sway = sin(clock*6)*motion.weight*3
@@ -820,7 +832,7 @@ func follow_friend(goal:float,dt:float):
 		friend_crossed = landing_progress >= 1
 		swing_angle = move_toward(swing_angle,-.82,dt*2.7)
 
-func draw_friend(depth := 0.0):
+func draw_friend(depth := 0.0, spring_jumps := true):
 	if friend_assist > .01:
 		draw_assisting_friend()
 		return
@@ -843,6 +855,8 @@ func draw_friend(depth := 0.0):
 	var hop = 0.0
 	for center in [3610,4490,5095,5410,6170,7795,8650,8970,10360]:
 		hop = maxf(hop,95*(1-pow((friend_x-center)/150.0,2)))
+	if not spring_jumps:
+		hop = 0
 	draw_set_transform(Vector2(friend_x-camera,feet_y-maxf(hop,friend_air)),0,Vector2(direction,1)*scale_px)
 	var dst = Rect2(left-FRIEND_ANCHORS[frame],-feet,390,656)
 	draw_texture_rect_region(FRIEND,dst,src,Color(0,0,0,opacity))
