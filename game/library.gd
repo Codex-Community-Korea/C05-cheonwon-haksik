@@ -1,4 +1,4 @@
-extends "res://spring.gd"
+extends "res://game/spring.gd"
 
 const PAPER_SCALE = .69
 const MARK_SCALE = .76

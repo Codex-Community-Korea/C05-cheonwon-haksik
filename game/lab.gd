@@ -1,4 +1,4 @@
-extends "res://library.gd"
+extends "res://game/library.gd"
 
 const BELT_START = 10300.0
 const BELT_END = 10800.0

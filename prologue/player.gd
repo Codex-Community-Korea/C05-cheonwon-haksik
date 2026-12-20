@@ -11,18 +11,20 @@ const INTRO = [
 const DURATIONS = [3.5, 3.2, 3.5, 3.5, 3.5, 3.3]
 
 const FADE_TIME = 0.58
-const GAME = "res://spring.tscn"
+const GAME = "res://game/spring.tscn"
 @export_range(1,2) var cookie_version := 2
 @export var ending: Array[Texture2D] = []
 @onready var cuts = INTRO if ending.is_empty() else ending
 
+var title: Node2D
+var starting := false
 var cookie: Node2D
 var index := 0
 var elapsed := 0.0
 var requested := 0
 var hint_time := 0.0
 
-var audio = preload("res://game_audio.gd").new()
+var audio = preload("res://game/game_audio.gd").new()
 
 const SHOT_AUDIO = ["alarm","alarm","sigh","message","clothes",""]
 
@@ -38,7 +40,10 @@ func _ready():
 				return
 	if ending.is_empty():
 		audio.cue("wind",-3.,.8)
-		audio.cue("alarm",0.,.25)
+		title = preload("res://prologue/title.gd").new()
+		add_child(title)
+		move_child(title,$FilmGrain.get_index())
+		$SpaceHint.hide()
 	else:
 		audio.cue("ending",0.,1.4)
 	$Current.texture = cuts[0]
@@ -50,6 +55,18 @@ func _ready():
 		$SpaceHint.add_theme_color_override("font_outline_color", Color(0,0,0,.52))
 
 func _process(delta):
+	if title:
+		if not starting:
+			return
+		elapsed += delta
+		title.modulate.a = 1.-smoothstep(0.,.9,elapsed)
+		if elapsed >= .9:
+			title.queue_free()
+			title = null
+			elapsed = 0.
+			$SpaceHint.show()
+			audio.cue("alarm",0.,.25)
+		return
 	elapsed += delta
 	hint_time += delta
 	$SpaceHint.modulate.a = .78 + .22*cos(hint_time*TAU/2.4)
@@ -96,6 +113,9 @@ func _unhandled_key_input(event):
 		return
 	if event.keycode == KEY_SPACE and event.pressed and not event.echo:
 		get_viewport().set_input_as_handled()
+		if title:
+			starting = true
+			return
 		requested = mini(cuts.size(), maxi(index, requested) + 1)
 
 func next_cut():

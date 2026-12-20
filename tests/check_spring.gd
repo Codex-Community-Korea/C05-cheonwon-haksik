@@ -4,7 +4,7 @@ func _initialize():
 	call_deferred("check")
 
 func check():
-	var game = load("res://spring.tscn").instantiate()
+	var game = load("res://game/spring.tscn").instantiate()
 	root.add_child(game)
 	game.set_physics_process(false)
 	await process_frame

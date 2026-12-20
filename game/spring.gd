@@ -184,7 +184,7 @@ var windup := 0.0
 var landing := 0.0
 var impact_x := 0.0
 var friend_assist := 0.0
-var friend_rig = preload("res://motion.gd").new()
+var friend_rig = preload("res://game/motion.gd").new()
 var effort := 0.0
 var friend_height := 0.0
 var hop_elapsed := 0.0
@@ -206,7 +206,7 @@ var black_jacket: ImageTexture
 const BODY_RECT = Rect2(256,8,400,690)
 const UPPER_RECT = Rect2(1024,76,236,590)
 const LOWER_RECT = Rect2(1650,160,198,515)
-const Motion = preload("res://motion.gd")
+const Motion = preload("res://game/motion.gd")
 var motion = Motion.new()
 const SLIDE_DURATION = 0.76
 var surf := 0.0
@@ -244,7 +244,7 @@ var key_white := ShaderMaterial.new()
 const HEAD_REGION = Rect2i(508,218,248,212)
 var profile_texture: ImageTexture
 
-var audio = preload("res://game_audio.gd").new()
+var audio = preload("res://game/game_audio.gd").new()
 
 func _ready():
 	add_child(audio)

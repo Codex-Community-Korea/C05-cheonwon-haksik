@@ -21,7 +21,7 @@ const buttons=[...document.querySelectorAll('button')]
 const scenes=['campus','library','lab','city'].map((name,i)=>{
   function asset(file){
     const img=new Image()
-    img.src='assets/backgrounds/'+file+'.png'
+    img.src='../assets/backgrounds/'+file+'.png'
     return img
   }
   return [asset('0'+(i+1)+'-'+name+(i?'-wide':'')),i?null:asset('near1')]

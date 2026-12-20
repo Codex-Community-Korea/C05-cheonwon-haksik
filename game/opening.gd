@@ -1,4 +1,4 @@
-extends "res://city.gd"
+extends "res://game/city.gd"
 
 enum Phase { EXIT, ROAD, LIGHT, SPRING, LIBRARY, LAB, CITY }
 const POST = 2680.0

@@ -1,4 +1,4 @@
-extends "res://lab.gd"
+extends "res://game/lab.gd"
 
 const CITY_SAVE = 5790.0
 const CLOCK_X = 11060.0

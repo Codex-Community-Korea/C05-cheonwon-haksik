@@ -1,4 +1,4 @@
-extends "res://opening.gd"
+extends "res://game/opening.gd"
 
 const TEXT_AT = 7.35
 const HOLD_AT = 10.3

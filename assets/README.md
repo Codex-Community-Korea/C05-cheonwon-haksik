@@ -1,9 +1,11 @@
-# 게임 이미지
+# 게임 리소스
 
 | 폴더 | 용도 |
 | --- | --- |
+| [fonts/](fonts/) | 시작 화면용 고운바탕 Bold와 고운돋움, 각 글꼴의 OFL 라이선스 |
+| [audio/](audio/) | 배경 음악과 효과음 |
 | [backgrounds/](backgrounds/) | 게임과 브라우저 미리보기에서 사용하는 배경과 전경 레이어 |
-| [characters/](characters/) | 게임에 적용할 캐릭터 스프라이트와 애니메이션 시트 |
+| [characters/](characters/) | 캐릭터 스프라이트, 과잠 파츠와 관절 모션 데이터 |
 | [design/backgrounds/](design/backgrounds/) | 배경 콘셉트와 참고 이미지 |
 | [design/characters/](design/characters/) | 캐릭터 디자인 원본과 참고 이미지 |
 
@@ -19,4 +21,4 @@ Codex로 원본에서 팔에 가려진 과잠 옆면을 보완하고 몸통과 �
 
 [Quaternius Universal Animation Library](https://quaternius.com/packs/universalanimationlibrary.html) Standard 무료판을 사용했다. [배포본](https://github.com/J-Ponzo/gltf-universal-animation-library/tree/main/glTF)의 라이선스는 [CC0 1.0](https://github.com/J-Ponzo/gltf-universal-animation-library/blob/main/LICENSE)이다.
 
-Godot용 glTF에서 Idle_Loop, Walk_Loop, Jog_Fwd_Loop, Push_Loop, Jump_Start, Jump_Loop, Jump_Land를 초당 24회 샘플링했다. 뼈의 계층 변환을 적용하고 Z와 Y 좌표를 센티미터로 저장한 파일이 `characters/motion_data.gd`다. `motion.gd`가 프레임 사이를 보간하고 이동 거리와 발 디딤을 맞춘다. 밀기 동작의 손 위치는 `spring.gd`에서 물체 너비에 맞춘다.
+Godot용 glTF에서 Idle_Loop, Walk_Loop, Jog_Fwd_Loop, Push_Loop, Jump_Start, Jump_Loop, Jump_Land를 초당 24회 샘플링했다. 뼈의 계층 변환을 적용하고 Z와 Y 좌표를 센티미터로 저장한 파일이 `characters/motion_data.gd`다. [`motion.gd`](../game/motion.gd)가 프레임 사이를 보간하고 이동 거리와 발 디딤을 맞춘다. 밀기 동작의 손 위치는 [`spring.gd`](../game/spring.gd)에서 물체 너비에 맞춘다.
