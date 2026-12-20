@@ -203,6 +203,8 @@ const Motion = preload("res://motion.gd")
 var motion = Motion.new()
 const SLIDE_DURATION = 0.76
 var surf := 0.0
+var bank := 0.0
+var bank_speed := 0.0
 var slide_left := 0.0
 var slide_direction := 1.0
 
@@ -732,16 +734,19 @@ func braced_arm(shoulder:Vector2,target:Vector2,upper_length:=42.0,lower_length:
 	var elbow = shoulder+direction*along+direction.orthogonal()*bend
 	return PackedVector2Array([elbow,shoulder+direction*distance])
 
-func draw_hero():
+func draw_hero(turn := 0.0):
 	var pose_altitude = 0.0 if upper_step >= 0 or standing_on_box else altitude
 	var p = motion.pose(clock,effort,windup,landing,pose_altitude,lift)
 	var origin = Vector2(hero-camera,surface_y(hero)-altitude*ACTOR_SCALE+2300*dropping*dropping)
-	var scale_xy = Vector2(face,1)*ACTOR_SCALE
+	var pivot = sin(PI*turn)
+	var scale_xy = Vector2(face*(1.-.24*pivot),1)*ACTOR_SCALE
 	halo(origin.x,surface_y(hero),(144+altitude*.32)*ACTOR_SCALE,17*ACTOR_SCALE,Color(0,0,0,.58-altitude*.0024))
 	actor.visible = true
 	actor.material = key_white
 	actor.texture = HERO_IDLE
-	var root = Transform2D(sin(clock*18)*.14*(balance_time/BALANCE_LIMIT),scale_xy,0,origin)
+	var roll = atan(bank)*surf
+	var board_sway = clampf(bank-bank_speed*.22,-.25,.25)
+	var root = Transform2D(roll+sin(clock*18)*.14*(balance_time/BALANCE_LIMIT),scale_xy,0,origin)
 	draw_set_transform_matrix(root)
 	var slide = slide_weight()
 	if slide > 0:
@@ -749,9 +754,13 @@ func draw_hero():
 	if surf > 0:
 		var stance = [Vector2(0,-64),Vector2(26,-39),Vector2(33,-8),Vector2(48,-4),
 			Vector2(-3,-33),Vector2(-31,-8),Vector2(-16,-4)]
+		var compression = minf(1.,absf(bank_speed)*2.4)
+		stance[0] += Vector2(29*board_sway,7*compression)
+		for knee in [1,4]:
+			stance[knee] += Vector2(16*board_sway+5*compression,3*compression)
 		for i in stance.size():
 			p[i] = p[i].lerp(stance[i],surf)
-	var hip = p[0]
+	var hip = p[0]+Vector2(-face*4,5)*pivot
 	if carrying_lantern:
 		hip.y += 49*lantern_lower
 		for leg in [1,4]:
@@ -760,7 +769,7 @@ func draw_hero():
 	var brace = smoothstep(0,1,effort)
 	var tilt = clampf((p[7].x-hip.x)*.006,-.1,.18)+brace*(-.32 if pulling_box else .14)
 	tilt = lerpf(tilt,-.58 + .86*(1.-smoothstep(.08,.33,slide_left)),slide)
-	tilt = lerpf(tilt,.14+.08*sin(clock*3),surf)
+	tilt = lerpf(tilt,.12-.48*bank-.18*bank_speed,surf)
 	var neck = hip+Vector2(0,-57).rotated(tilt)
 	var jump = 1.0 if pose_altitude>0 or windup>0 else landing/.32
 	var pocket = (1.-surf)*(1.-slide)*(1-motion.weight)*(1-brace)*(1-jump)
@@ -795,7 +804,7 @@ func draw_hero():
 			wrist = wrist.lerp(Vector2(reach,-99 if arm==8 else -91),brace)
 		if surf > 0:
 			var side = -1 if front else 1
-			var balance = sin(clock*3)*side*8
+			var balance = -side*clampf(52*bank+18*bank_speed,-14,14)
 			elbow = elbow.lerp(shoulder+Vector2(side*27,12+balance),surf)
 			wrist = wrist.lerp(shoulder+Vector2(side*52,9+balance*2),surf)
 		var holding = carrying_lantern and front and not lantern_released
@@ -830,14 +839,16 @@ func draw_hero():
 	draw_set_transform(Vector2.ZERO)
 	actor.region_rect = Rect2(508,218,248,212)
 	actor.offset = Vector2(-99,-210)
-	actor.scale = scale_xy*.19
-	actor.position = origin+(neck+Vector2(0,2))*scale_xy
+	# Look back before the feet finish pivoting.
+	var look = face if turn == 0 else (1. if turn < .30 else -1.)
+	actor.scale = Vector2(look*(1.-.26*sin(PI*minf(turn/.6,1.))),1)*ACTOR_SCALE*.19
+	actor.position = origin+((neck+Vector2(0,2))*scale_xy).rotated(roll)
 	if slide > 0:
 		for i in 12:
 			var age = fposmod((SLIDE_DURATION-slide_left)*2.8+i*.37,1.)
 			var offset = Vector2(-face*(9+age*(32+i*3)), -3-sin(age*PI)*(4+i))
 			draw_circle(origin+offset,1+i%3,Color(.88,.86,.8,slide*(1-age)*.42))
-	actor.rotation = face*(slide*.09*sin(slide_left*10)+tilt*.45+sin(motion.phase*TAU*2)*.024*motion.weight)
+	actor.rotation = -.12*look*turn+roll+face*(slide*.09*sin(slide_left*10)+tilt*.45+sin(motion.phase*TAU*2)*.024*motion.weight)
 
 const FRIEND = preload("res://assets/characters/friend.png")
 const FRIEND_ANCHORS = [221,571,923,215,580,928]
@@ -896,7 +907,8 @@ func draw_friend(depth := 0.0, spring_jumps := true, crouch := 0.0):
 		hop = maxf(hop,95*(1-pow((friend_x-center)/150.0,2)))
 	if not spring_jumps:
 		hop = 0
-	draw_set_transform(Vector2(friend_x-camera,feet_y-maxf(hop,friend_air)),direction*crouch*.98,Vector2(direction,1)*scale_px)
+	var lean = direction*crouch*.98 + surf*(.8*atan(bank)-.14*bank_speed)
+	draw_set_transform(Vector2(friend_x-camera,feet_y-maxf(hop,friend_air)),lean,Vector2(direction,1)*scale_px)
 	var dst = Rect2(left-FRIEND_ANCHORS[frame],-feet,390,656)
 	if depth == 0:
 		draw_texture_rect_region(FRIEND,dst,src,Color.BLACK)
