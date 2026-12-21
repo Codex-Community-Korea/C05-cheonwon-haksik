@@ -25,17 +25,20 @@ func _ready():
 	title_font.spacing_glyph = 6
 	hint_font.base_font = preload("res://assets/fonts/GowunDodum-Regular.ttf")
 	hint_font.spacing_glyph = 2
-	var source = HERO.get_image()
-	if source.is_compressed():
-		source.decompress()
-	var cut = source.get_region(Rect2i(441,218,323,968))
-	cut.convert(Image.FORMAT_RGBA8)
-	for y in cut.get_height():
-		for x in cut.get_width():
-			var c = cut.get_pixel(x,y)
-			c.a *= 1.-smoothstep(.93,.99,minf(c.r,minf(c.g,c.b)))
-			cut.set_pixel(x,y,c)
-	portrait = ImageTexture.create_from_image(cut)
+	if FileAccess.file_exists("res://portrait.baked"):
+		portrait = baked_texture("res://portrait.baked")
+	else:
+		var source = HERO.get_image()
+		if source.is_compressed():
+			source.decompress()
+		var cut = source.get_region(Rect2i(441,218,323,968))
+		cut.convert(Image.FORMAT_RGBA8)
+		for y in cut.get_height():
+			for x in cut.get_width():
+				var c = cut.get_pixel(x,y)
+				c.a *= 1.-smoothstep(.93,.99,minf(c.r,minf(c.g,c.b)))
+				cut.set_pixel(x,y,c)
+		portrait = ImageTexture.create_from_image(cut)
 	glow.fill = GradientTexture2D.FILL_RADIAL
 	glow.fill_from = Vector2(.5,.5)
 	glow.fill_to = Vector2(1,.5)
@@ -127,3 +130,8 @@ func draw_lantern():
 	draw_set_transform(Vector2.ZERO)
 	halo(Vector2(925,ridge(925)),Vector2(136,21),Color(INK,.88))
 	draw_texture_rect(portrait,Rect2(886,ridge(925)-182,62,184),false,Color("e3d8cb"))
+
+func baked_texture(path:String) -> ImageTexture:
+	var image := Image.new()
+	image.load_png_from_buffer(FileAccess.get_file_as_bytes(path))
+	return ImageTexture.create_from_image(image)

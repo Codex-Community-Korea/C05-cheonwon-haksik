@@ -114,21 +114,26 @@ void fragment(){
 	float r = length((UV-center)*vec2(1920.,1080.));
 	float illumination = 1.-smoothstep(55.,365.,r);
 	float grey = dot(c,vec3(.299,.587,.114));
-	float lamp_distance = length((UV-bulb)*vec2(1920.,1080.));
-	float lamp_light = exp(-lamp_distance*lamp_distance/135000.)*lamp_power;
-	COLOR = vec4(vec3(clamp(grey*max(illumination,lamp_light)+lamp_light*.12,0.,1.)*(1.-dim)),1.);
-	if(whiteout >= 0.){
-		float radius = mix(-530.,2360.,whiteout);
-		float light = 1.-smoothstep(radius-530.,radius+530.,lamp_distance);
-		COLOR = vec4(mix(c,vec3(1.),light),1.);
-	}else if(reveal >= 0.){
-		float d = length((UV-bulb)*vec2(1920.,1080.));
-		float front = mix(-100.,2350.,reveal);
-		float visible = 1.-smoothstep(front-470.,front+370.,d);
-		float glow = exp(-d/175.)*(1.-reveal);
-		vec3 monochrome = vec3(dot(c,vec3(.299,.587,.114)))*.43;
-		vec3 next_scene = mix(monochrome,c,visible)+vec3(1.,.88,.59)*glow*.32;
-		COLOR = vec4(mix(texture(previous_scene,UV).rgb,next_scene,dissolve),1.);
+	// Outside the lantern radius the unlit road is exactly black.
+	if (lamp_power == 0. && whiteout < 0. && reveal < 0.) {
+		COLOR = vec4(vec3(grey*illumination*(1.-dim)),1.);
+	} else {
+		float lamp_distance = length((UV-bulb)*vec2(1920.,1080.));
+		float lamp_light = exp(-lamp_distance*lamp_distance/135000.)*lamp_power;
+		COLOR = vec4(vec3(clamp(grey*max(illumination,lamp_light)+lamp_light*.12,0.,1.)*(1.-dim)),1.);
+		if(whiteout >= 0.){
+			float radius = mix(-530.,2360.,whiteout);
+			float light = 1.-smoothstep(radius-530.,radius+530.,lamp_distance);
+			COLOR = vec4(mix(c,vec3(1.),light),1.);
+		}else if(reveal >= 0.){
+			float d = length((UV-bulb)*vec2(1920.,1080.));
+			float front = mix(-100.,2350.,reveal);
+			float visible = 1.-smoothstep(front-470.,front+370.,d);
+			float glow = exp(-d/175.)*(1.-reveal);
+			vec3 monochrome = vec3(dot(c,vec3(.299,.587,.114)))*.43;
+			vec3 next_scene = mix(monochrome,c,visible)+vec3(1.,.88,.59)*glow*.32;
+			COLOR = vec4(mix(texture(previous_scene,UV).rgb,next_scene,dissolve),1.);
+		}
 	}
 }
 """
@@ -139,10 +144,6 @@ func _unhandled_key_input(event):
 	if phase == Phase.LIBRARY and flight >= 0 and event.keycode == KEY_E and event.pressed and not event.echo:
 		# Preserve taps that begin and end between two physics ticks.
 		dismount_buffer = DISMOUNT_WINDOW
-		return
-	if event.keycode == KEY_P and event.pressed and not event.echo:
-		get_viewport().set_input_as_handled()
-		skip_stage()
 		return
 	if (phase == Phase.SPRING and fade == 0 and not done) or (event is InputEventKey and event.keycode == KEY_F11):
 		super(event)
@@ -177,54 +178,6 @@ func next_stage():
 			return Phase.CITY
 		_:
 			return Phase.SPRING
-
-func skip_stage():
-	var to_lamp = phase == Phase.CITY
-	if to_lamp and (door_time >= 0 or ending_time >= 0):
-		return
-	if not to_lamp and fade == 0:
-		phase = next_stage()
-	reset_library()
-	if phase != Phase.ROAD:
-		audio.fade("wind",1.)
-	reset_lab(false)
-	reset_city(false)
-	ending_time = -1.0
-	overlay.material = shade
-	shade.set_shader_parameter("whiteout",-1.0)
-	door_time = -1.0
-	door_depth = 0
-	preview = -1
-	met = true
-	saved = false
-	done = false
-	carrying_lantern = false
-	lantern_lower = 0
-	reset_checkpoint()
-	blink = 0
-	fade = 0
-	overlay.visible = false
-	passage_time = 0
-	warmth = 1
-	resting_at = START_LAMP
-	hero = START_HERO
-	if to_lamp:
-		# Keep cleared gates from clamping the player back to an earlier puzzle.
-		toppled.fill(true)
-		clearance.fill(true)
-		admitted = true
-		reader_on = true
-		file_bridge = 1
-		pass_found = true
-		offer_taken = true
-		city_saved = true
-		hero = FINAL_LAMP
-		camera = room_width()-1920
-		face = 1
-		friend_face = 1
-	friend_x = hero - FOLLOW_GAP
-	held = Input.is_key_pressed(KEY_E)
-	queue_redraw()
 
 var glass_stage := -1
 var glass_time := -1.0
@@ -817,14 +770,20 @@ func _draw():
 	road(light,lit)
 
 func draw_street(light):
+	# The shader masks everything beyond 365 px. Leave room for the hand offset.
+	var masked = phase == Phase.ROAD and fade == 0
+	var lo = maxf(0.,light.x-560.) if masked else 0.
+	var hi = minf(1920.,light.x+560.) if masked else 1920.
 	halo(light.x,light.y-60,1100,930,Color(.65,.65,.65))
 	for i in 38:
 		var u = i*96-camera
+		if u+94 < lo or u > hi:
+			continue
 		draw_rect(Rect2(u,585+(i%4)*33,94,280),Color("565656"))
 		draw_rect(Rect2(u+20,725,32,48),Color("373737"))
 	for i in 10:
 		var u = i*370-camera
-		if i < 2 or absf(i*370-POST)<190:
+		if u+110 < lo or u-110 > hi or i < 2 or absf(i*370-POST)<190:
 			continue
 		line(Vector2(u,850),Vector2(u+4,477),11,NIGHT)
 		for j in 5:
@@ -833,7 +792,8 @@ func draw_street(light):
 	draw_rect(Rect2(0,FLOOR,1920,240),Color.BLACK)
 	draw_road_platform(-1920,ROAD_GAPS[0].x)
 	for i in range(1,ROAD_GAPS.size()):
-		draw_ruin(i)
+		if ROAD_GAPS[i].x-camera+24 >= lo and ROAD_GAPS[i-1].y-camera-24 <= hi:
+			draw_ruin(i)
 	draw_road_platform(ROAD_GAPS[-1].y,POST+1920)
 	draw_entry(true)
 
@@ -871,7 +831,9 @@ func road(light,lit):
 		draw_circle(lantern_hand,3.0,NIGHT)
 	draw_facade(true)
 	for i in 60:
-		draw_circle(Vector2(fposmod(i*127-camera*.82,1920),fposmod(i*71+clock*12,560)+450),1.6,Color.WHITE)
+		var dust = Vector2(fposmod(i*127-camera*.82,1920),fposmod(i*71+clock*12,560)+450)
+		if phase != Phase.ROAD or fade != 0 or dust.distance_squared_to(light) < 370.*370.:
+			draw_circle(dust,1.6,Color.WHITE)
 	if phase==Phase.ROAD:
 		var msg = ""
 		if not met and hero>=POST-165:
@@ -889,6 +851,8 @@ func road(light,lit):
 func draw_road_platform(start:float,end:float):
 	var left = start-camera
 	var right = end-camera
+	if right < -4 or left > 1924:
+		return
 	draw_rect(Rect2(left,FLOOR,right-left,240),Color("242424"))
 	draw_rect(Rect2(left,FLOOR,right-left,13),Color("454545"))
 	draw_line(Vector2(left,FLOOR),Vector2(right,FLOOR),Color("929292"),3,true)

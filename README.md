@@ -1,6 +1,6 @@
 [▶ 천원의 히어로 웹에서 바로 플레이](https://cheonwon-hero-c05.stunninghippo32.chatgpt.site)
 
-PC Chrome 권장 · 첫 로딩 약 80MB · Space로 시작
+PC는 Space로 시작 · 스마트폰은 가로 화면에서 **시작** 터치 · 첫 로딩 약 80MB
 
 **[▶ 게임 플레이용 프로젝트 다운로드 (ZIP)](https://github.com/Codex-Community-Korea/C05-cheonwon-haksik/archive/refs/heads/main.zip)** · [Godot 4.5.1 다운로드](https://godotengine.org/download/archive/4.5.1-stable/) · [학년별 공략](docs/PLAYTHROUGH.md) · [Codex 활용 기록](docs/CODEX_LOG.md)
 
@@ -14,7 +14,9 @@ PC Chrome 권장 · 첫 로딩 약 80MB · Space로 시작
 
 ## 게임 시작
 
-PC와 키보드가 필요합니다. 위 ZIP은 **Godot에서 실행하는 프로젝트**입니다.
+스마트폰은 왼쪽의 ← →로 이동하고 오른쪽의 ↑ ↓로 종이 방향을 조절하세요. ↓는 슬라이딩, **점프**는 Space와 같은 동작입니다. 이동하면서 **E**를 누르거나 길게 누를 수 있습니다.
+
+위 ZIP은 **PC용 Godot에서 실행하는 프로젝트**입니다.
 
 1. ZIP 압축을 풀고 Godot 4.5.1에서 **가져오기**를 눌러 `project.godot`을 선택합니다.
 2. 리소스 가져오기가 끝나면 **F5**로 실행하고 제목 화면에서 **Space**를 누릅니다.
@@ -63,7 +65,7 @@ Windows에서 `godot.exe`가 PATH에 있으면 [play.cmd](play.cmd)를 더블클
 
 ## 개발 및 검증
 
-- 프롤로그부터 3학년까지 P로 다음 구간에 진입합니다. 4학년에서 P를 누르면 마지막 가로등 앞으로 이동합니다. 오른쪽으로 걸으면 식당 엔딩이 시작됩니다. 봄 캠퍼스에서는 2, 3, 4로 배경을 둘러보고 1 또는 Esc로 돌아옵니다.
+- 봄 캠퍼스에서는 2, 3, 4로 배경을 둘러보고 1 또는 Esc로 돌아옵니다.
 - [cookie.cmd](cookie.cmd)로 인게임 쿠키를 바로 재생합니다. 문자 확인부터 집을 나설 때까지 자동으로 진행되고, 문 밖에서 흑백 길을 다시 플레이할 수 있습니다.
 
 프로젝트 루트에서 Godot 4.5.1로 실행합니다. 각 검사에 성공하면 `TITLE PASS`, `SPRING PASS`, `COOKIE PASS`가 출력됩니다.

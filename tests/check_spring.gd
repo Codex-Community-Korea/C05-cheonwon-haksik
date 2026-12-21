@@ -1,10 +1,59 @@
 extends SceneTree
 
+class StageFixture extends "res://game/opening.gd":
+	func skip_stage():
+		var to_lamp = phase == Phase.CITY
+		if to_lamp and (door_time >= 0 or ending_time >= 0):
+			return
+		if not to_lamp and fade == 0:
+			phase = next_stage()
+		reset_library()
+		if phase != Phase.ROAD:
+			audio.fade("wind",1.)
+		reset_lab(false)
+		reset_city(false)
+		ending_time = -1.0
+		overlay.material = shade
+		shade.set_shader_parameter("whiteout",-1.0)
+		door_time = -1.0
+		door_depth = 0
+		preview = -1
+		met = true
+		saved = false
+		done = false
+		carrying_lantern = false
+		lantern_lower = 0
+		reset_checkpoint()
+		blink = 0
+		fade = 0
+		overlay.visible = false
+		passage_time = 0
+		warmth = 1
+		resting_at = START_LAMP
+		hero = START_HERO
+		if to_lamp:
+			# Keep cleared gates from clamping the player back to an earlier puzzle.
+			toppled.fill(true)
+			clearance.fill(true)
+			admitted = true
+			reader_on = true
+			file_bridge = 1
+			pass_found = true
+			offer_taken = true
+			city_saved = true
+			hero = FINAL_LAMP
+			camera = room_width()-1920
+			face = 1
+			friend_face = 1
+		friend_x = hero - FOLLOW_GAP
+		held = Input.is_key_pressed(KEY_E)
+		queue_redraw()
+
 func _initialize():
 	call_deferred("check")
 
 func check():
-	var game = load("res://game/spring.tscn").instantiate()
+	var game = StageFixture.new()
 	root.add_child(game)
 	game.set_physics_process(false)
 	await process_frame
@@ -1007,8 +1056,13 @@ func check():
 	var skip = InputEventKey.new()
 	skip.keycode = KEY_P
 	skip.pressed = true
+	for phase in range(game.Phase.EXIT, game.Phase.CITY + 1):
+		game.phase = phase
+		var before = game.hero
+		game._unhandled_key_input(skip)
+		assert(game.phase == phase and game.hero == before)
 	game.city_rope = 0
-	game._unhandled_key_input(skip)
+	game.skip_stage()
 	assert(game.hero == game.FINAL_LAMP and game.friend_x == game.hero-game.FOLLOW_GAP)
 	assert(game.city_rope == -1 and game.camera == game.room_width()-1920)
 	for i in 30:

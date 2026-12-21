@@ -703,20 +703,30 @@ func draw_lab_friend():
 		crouch = maxf(crouch,1-smoothstep(32,93,absf(friend_x-x)))
 	draw_friend(crouch)
 
+var lab_banks := {}
 func draw_lab_bank(start:float, stop:float):
 	if start >= stop:
 		return
+	var key := Vector2(start,stop)
+	if not lab_banks.has(key):
+		lab_banks[key] = lab_bank_geometry(start,stop)
+	var top = lab_banks[key][0]
+	draw_set_transform(Vector2(-camera,0))
+	draw_colored_polygon(lab_banks[key][1],STEEL)
+	draw_polyline(top,BRASS,14,true)
+	draw_polyline(top,Color("edb875"),2,true)
+	draw_set_transform(Vector2.ZERO)
+
+func lab_bank_geometry(start:float,stop:float):
 	var top = PackedVector2Array()
 	var count = ceili((stop-start)/12)
 	for i in count+1:
 		var wx = lerpf(start,stop,float(i)/count)
-		top.append(Vector2(wx-camera,lab_floor(wx)))
+		top.append(Vector2(wx,lab_floor(wx)))
 	var body = top.duplicate()
-	body.append(Vector2(stop-camera,1080))
-	body.append(Vector2(start-camera,1080))
-	draw_colored_polygon(body,STEEL)
-	draw_polyline(top,BRASS,14,true)
-	draw_polyline(top,Color("edb875"),2,true)
+	body.append(Vector2(stop,1080))
+	body.append(Vector2(start,1080))
+	return [top,body]
 
 func draw_acid_pit(x:float):
 	if absf(x-camera-960) > 1100:
@@ -988,6 +998,8 @@ func draw_lab():
 	draw_rect(Rect2(0,0,1920,1080),Color(.12,.07,.10,.25))
 	draw_gears()
 	for x in [605,950,1950,2360,3030,3370,3710,4350,4790,5210,5610]:
+		if x < camera-150 or x > camera+2020:
+			continue
 		var y = lab_floor(x)
 		lab_flask(x,y+7,.72,-.18)
 		lab_flask(x+49,lab_floor(x+49)+6,1.05,.16)

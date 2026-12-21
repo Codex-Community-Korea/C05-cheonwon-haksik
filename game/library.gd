@@ -401,12 +401,15 @@ func draw_routes():
 			var radius = 3.6 if chosen else 2.2
 			var extent = Vector2.ONE*radius
 			var color = Color("ffe19b") if chosen else Color(.79,.9,1,.72)
+			var start:Vector2 = points[n]
+			var finish:Vector2 = points[other]
+			var bend := Vector2(105,0) if absf(start.x-finish.x)<80 else Vector2(0,-88)
 			var dots = 24
 			for j in dots:
 				var t = (j+drift)/dots
 				if chosen and page == other:
 					t = 1.-t
-				var pos = route_curve(points[n],points[other],t)
+				var pos = start.lerp(finish,t)+bend*sin(PI*t)
 				draw_texture_rect(route_dot,Rect2(pos-extent,extent*2),false,color)
 	for n in ROUTES.size():
 		var pos = points[n]
@@ -541,7 +544,18 @@ func draw_floating_supplies():
 			draw_textbook(alpha,time,i%2)
 		draw_set_transform(Vector2.ZERO)
 
+var book_orbits: Array[PackedVector2Array] = []
+var book_curve := PackedVector2Array()
 func draw_textbook(alpha:float,time:float,subject:int):
+	if book_curve.is_empty():
+		for u in range(-20,23):
+			book_curve.append(Vector2(u,9-u*u*.052))
+		for orbit in 3:
+			var ring = PackedVector2Array()
+			for step in 33:
+				var angle = TAU*step/32
+				ring.append(Vector2(22*cos(angle),8*sin(angle)).rotated(orbit*PI/3))
+			book_orbits.append(ring)
 	var paper = Color(.68,.79,.85,alpha)
 	var ink = Color(.12,.24,.34,alpha)
 	var cover = Color(.26,.37,.51,alpha) if subject else Color(.48,.37,.32,alpha)
@@ -568,17 +582,10 @@ func draw_textbook(alpha:float,time:float,subject:int):
 		if side == 1 and subject == 0:
 			draw_line(center+Vector2(-24,13),center+Vector2(25,13),ink,2)
 			draw_line(center+Vector2(-18,19),center+Vector2(-18,-20),ink,2)
-			var curve = PackedVector2Array()
-			for u in range(-20,23):
-				curve.append(center+Vector2(u,9-u*u*.052))
-			draw_polyline(curve,ink,2,true)
+			draw_polyline(Transform2D(0,center)*book_curve,ink,2,true)
 		elif side == 1:
-			for orbit in 3:
-				var ring = PackedVector2Array()
-				for step in 33:
-					var a = TAU*step/32
-					ring.append(center+Vector2(22*cos(a),8*sin(a)).rotated(orbit*PI/3))
-				draw_polyline(ring,ink,1.6,true)
+			for ring in book_orbits:
+				draw_polyline(Transform2D(0,center)*ring,ink,1.6,true)
 			draw_circle(center,3,ink)
 	draw_line(Vector2(-6,35),Vector2(-8+6*sin(time*2),75),Color(.91,.64,.36,alpha),6,true)
 

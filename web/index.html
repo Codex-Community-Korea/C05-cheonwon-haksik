@@ -1,0 +1,286 @@
+<!DOCTYPE html>
+<html lang="ko">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+		<title>천원의 히어로</title>
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+body {
+	color: white;
+	background-color: black;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#canvas {
+	display: block;
+	position:fixed; inset:0; margin:auto;
+	width:min(100vw,177.7778dvh) !important;
+	height:min(56.25vw,100dvh) !important;
+}
+#pad { display:none; }
+body.touch #pad {
+	display:flex; justify-content:space-between; position:fixed; inset:auto 0 0;
+	padding:0 max(14px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));
+	--size:clamp(46px,14vmin,76px); user-select:none; -webkit-user-select:none;
+	-webkit-touch-callout:none; touch-action:none;
+}
+#pad div { display:flex; gap:8px; align-items:flex-end }
+#pad button {
+	width:var(--size); height:var(--size); border-radius:50%; color:white;
+	border:1px solid #ffffff77; background:#13192b99; touch-action:none;
+	font:600 17px system-ui; -webkit-tap-highlight-color:transparent;
+}
+#pad button.active { background:#efcb88; color:#171a29 }
+#pad [data-code=Space] { width:calc(var(--size)*1.5); border-radius:40px; font-size:14px; border-color:#efcb88 }
+#pad [data-code=KeyR] { position:fixed; top:max(8px,env(safe-area-inset-top)); right:max(14px,env(safe-area-inset-right)); width:44px; height:44px }
+#pad small { display:none }
+#sound {
+	position:fixed; top:max(14px,env(safe-area-inset-top)); left:max(14px,env(safe-area-inset-left));
+	background:#101529dc; color:#ffe4ae; border:1px solid #efcb8899; border-radius:24px;
+	padding:12px 20px; white-space:nowrap; font:600 15px system-ui; cursor:pointer;
+}
+@media (orientation:portrait) {
+	body.touch #pad { bottom:10dvh; --size:clamp(42px,12vw,70px) }
+	#pad div { gap:4px }
+	#pad small { display:block; position:fixed; left:0; right:0; top:12dvh; text-align:center; color:#efd399 }
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+#status, #status-splash, #status-progress {
+	position: absolute;
+	left: 0;
+	right: 0;
+}
+
+#status, #status-splash {
+	top: 0;
+	bottom: 0;
+}
+
+#status {
+	background-color: #101529;
+	display: flex;
+	flex-direction: column;
+	justify-content: center;
+	align-items: center;
+	visibility: hidden;
+}
+
+#status-splash {
+	max-height: 100%;
+	max-width: 100%;
+	margin: auto;
+}
+
+#status-splash.show-image--false {
+	display: none;
+}
+
+#status-splash.fullsize--true {
+	height: 100%;
+	width: 100%;
+	object-fit: contain;
+}
+
+#status-splash.use-filter--false {
+	image-rendering: pixelated;
+}
+
+#status-progress, #status-notice {
+	display: none;
+}
+
+#status-progress {
+	bottom: 32%; accent-color:#efcb88;
+	width: min(360px,60%);
+	margin: 0 auto;
+}
+
+#status-notice {
+	background-color: #5b3943;
+	border-radius: 0.5rem;
+	border: 1px solid #9b3943;
+	color: #e0e0e0;
+	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
+	line-height: 1.3;
+	margin: 0 2rem;
+	overflow: hidden;
+	padding: 1rem;
+	text-align: center;
+	z-index: 1;
+}
+		</style>
+
+	</head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+		<nav id="pad" aria-label="게임 조작">
+			<small>가로로 돌리면 더 크게 플레이할 수 있어요</small>
+			<div>
+				<button data-code="ArrowLeft">←</button>
+				<button data-code="ArrowRight">→</button>
+			</div>
+			<div>
+				<button data-code="ArrowUp">↑</button>
+				<button data-code="ArrowDown">↓</button>
+				<button data-code="KeyE">E</button>
+				<button data-code="Space">시작</button>
+				<button data-code="KeyR" aria-label="재시도">↻</button>
+			</div>
+		</nav>
+		<button hidden id="sound">♫ 타이틀 음악 켜기</button>
+		<script src="controls.js?v=4"></script>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="status">
+			<div style="text-align:center;font-family:serif;color:#ffedce"><div style="font-size:clamp(30px,5vw,64px);letter-spacing:.08em">천원의 히어로</div><p style="font:16px sans-serif;color:#c5cbdc">게임을 불러오는 중입니다</p></div>
+			<progress id="status-progress"></progress>
+			<div id="status-notice"></div>
+		</div>
+
+		<script>
+const parts={"index.wasm": ["index-wasm-0.bin", "index-wasm-1.bin"], "index.pck": ["index-pck-0.bin?v=4", "index-pck-1.bin?v=4", "index-pck-2.bin?v=4", "index-pck-3.bin?v=4", "index-pck-4.bin?v=4", "index-pck-5.bin?v=4", "index-pck-6.bin?v=4", "index-pck-7.bin?v=4", "index-pck-8.bin?v=4"]};
+const loadAsset=window.fetch.bind(window);
+window.fetch=async function(url,opts){
+ const file=new URL(url.url||url,location.href).pathname.split('/').pop();
+ if (!parts[file]) return loadAsset(url,opts);
+ // Stream the split gzip in order with at most one chunk prefetched.
+ const {readable:stream,writable}=new DecompressionStream('gzip');
+ async function unpack(){
+  const paths=parts[file].slice();
+  const next=()=>loadAsset(paths.shift(),{signal:opts?.signal}).catch(error=>({error}));
+  let pending=next();
+  while(pending){
+   const res=await pending;
+   if(res.error) throw res.error;
+   if(!res.ok) throw Error('게임 다운로드 실패 '+res.status);
+   pending=paths.length ? next() : null;
+   await res.body.pipeTo(writable,{preventClose:!!pending});
+  }
+ }
+ unpack().catch(error=>writable.abort(error).catch(()=>{}));
+ return new Response(stream,{headers:{'Content-Type':file.endsWith('wasm')?'application/wasm':'application/octet-stream'}});
+};
+</script><script src="index.js"></script>
+		<script>
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":0,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":72293788,"index.wasm":38034280},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_THREADS_ENABLED = false;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusProgress = document.getElementById('status-progress');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+	let statusMode = '';
+
+	function setStatusMode(mode) {
+		if (statusMode === mode || !initializing) {
+			return;
+		}
+		if (mode === 'hidden') {
+			statusOverlay.remove();
+			initializing = false;
+			return;
+		}
+		statusOverlay.style.visibility = 'visible';
+		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
+		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
+		statusMode = mode;
+	}
+
+	function setStatusNotice(text) {
+		while (statusNotice.lastChild) {
+			statusNotice.removeChild(statusNotice.lastChild);
+		}
+		const lines = text.split('\n');
+		lines.forEach((line) => {
+			statusNotice.appendChild(document.createTextNode(line));
+			statusNotice.appendChild(document.createElement('br'));
+		});
+	}
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			setStatusNotice(err.message);
+		} else if (typeof err === 'string') {
+			setStatusNotice(err);
+		} else {
+			setStatusNotice('An unknown error occurred.');
+		}
+		setStatusMode('notice');
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		setStatusMode('progress');
+		engine.startGame({
+			'onProgress': function (current, total) {
+				if (current > 0 && total > 0) {
+					statusProgress.value = current;
+					statusProgress.max = total;
+				} else {
+					statusProgress.removeAttribute('value');
+					statusProgress.removeAttribute('max');
+				}
+			},
+		}).then(() => {
+			setStatusMode('hidden'); startControls();
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>

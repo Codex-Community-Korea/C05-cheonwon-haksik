@@ -249,40 +249,45 @@ var audio = preload("res://game/game_audio.gd").new()
 
 func _ready():
 	add_child(audio)
-	var source = HERO_IDLE.get_image()
-	if source.is_compressed():
-		source.decompress()
-	var profile = source.get_region(HEAD_REGION)
-	profile.convert(Image.FORMAT_RGBA8)
-	for y in profile.get_height():
-		for x in profile.get_width():
-			var c = profile.get_pixel(x,y)
-			var mask = 1.-smoothstep(.94,.99,minf(c.r,minf(c.g,c.b)))
-			profile.set_pixel(x,y,Color(c,c.a*mask))
-	profile_texture = ImageTexture.create_from_image(profile)
-	var fabric = JACKET.get_image()
-	fabric.convert(Image.FORMAT_RGBA8)
-	var black = fabric.duplicate()
-	for y in fabric.get_height():
-		for x in fabric.get_width():
-			var pixel = fabric.get_pixel(x,y)
-			if pixel.a < .01:
-				continue
-			var luminance = pixel.get_luminance()
-			# Keep the collar, snaps, pocket edging and cuff stripes in ivory.
-			var trim = x < 900 or (x >= 1650 and y >= 605)
-			var sheen = pixel.r if trim else luminance*luminance
-			var dye = Color("060607").lerp(Color("353538"),sheen)
-			if trim:
-				dye = dye.lerp(Color("e7e3d9"),smoothstep(.38,.88,luminance))
-			black.set_pixel(x,y,Color(dye,pixel.a))
-			var red_weight = smoothstep(.04,.40,pixel.r-maxf(pixel.g,pixel.b))
-			var softened = pixel.lerp(Color(luminance,luminance,luminance,pixel.a),.36*red_weight)
-			softened = softened.lerp(Color(.71,.65,.65,pixel.a),.19*red_weight)
-			softened = softened.lerp(Color(.77,.82,.76,pixel.a),.07)
-			fabric.set_pixel(x,y,softened)
-	black_jacket = ImageTexture.create_from_image(black)
-	pastel_jacket = ImageTexture.create_from_image(fabric)
+	if FileAccess.file_exists("res://profile_texture.baked"):
+		profile_texture = baked_texture("res://profile_texture.baked")
+		pastel_jacket = baked_texture("res://pastel_jacket.baked")
+		black_jacket = baked_texture("res://black_jacket.baked")
+	else:
+		var source = HERO_IDLE.get_image()
+		if source.is_compressed():
+			source.decompress()
+		var profile = source.get_region(HEAD_REGION)
+		profile.convert(Image.FORMAT_RGBA8)
+		for y in profile.get_height():
+			for x in profile.get_width():
+				var c = profile.get_pixel(x,y)
+				var mask = 1.-smoothstep(.94,.99,minf(c.r,minf(c.g,c.b)))
+				profile.set_pixel(x,y,Color(c,c.a*mask))
+		profile_texture = ImageTexture.create_from_image(profile)
+		var fabric = JACKET.get_image()
+		fabric.convert(Image.FORMAT_RGBA8)
+		var black = fabric.duplicate()
+		for y in fabric.get_height():
+			for x in fabric.get_width():
+				var pixel = fabric.get_pixel(x,y)
+				if pixel.a < .01:
+					continue
+				var luminance = pixel.get_luminance()
+				# Keep the collar, snaps, pocket edging and cuff stripes in ivory.
+				var trim = x < 900 or (x >= 1650 and y >= 605)
+				var sheen = pixel.r if trim else luminance*luminance
+				var dye = Color("060607").lerp(Color("353538"),sheen)
+				if trim:
+					dye = dye.lerp(Color("e7e3d9"),smoothstep(.38,.88,luminance))
+				black.set_pixel(x,y,Color(dye,pixel.a))
+				var red_weight = smoothstep(.04,.40,pixel.r-maxf(pixel.g,pixel.b))
+				var softened = pixel.lerp(Color(luminance,luminance,luminance,pixel.a),.36*red_weight)
+				softened = softened.lerp(Color(.71,.65,.65,pixel.a),.19*red_weight)
+				softened = softened.lerp(Color(.77,.82,.76,pixel.a),.07)
+				fabric.set_pixel(x,y,softened)
+		black_jacket = ImageTexture.create_from_image(black)
+		pastel_jacket = ImageTexture.create_from_image(fabric)
 	actor.centered = false
 	actor.region_enabled = true
 	actor.region_filter_clip_enabled = true
@@ -323,6 +328,10 @@ static func make_chime(hz:float) -> AudioStreamWAV:
 	var sound = AudioStreamWAV.new()
 	sound.format = AudioStreamWAV.FORMAT_16_BITS
 	sound.mix_rate = 22050
+	var baked_path = "res://tone%d.baked" % int(hz)
+	if FileAccess.file_exists(baked_path):
+		sound.data = FileAccess.get_file_as_bytes(baked_path)
+		return sound
 	var bytes = PackedByteArray()
 	bytes.resize(44100)
 	for i in 22050:
@@ -1215,6 +1224,8 @@ func draw_phone_pose(lean := 0.0):
 	draw_set_transform(Vector2.ZERO)
 
 func lamp(wx,on):
+	if wx-camera < -500 or wx-camera > 2420:
+		return
 	var x = 0
 	draw_set_transform(Vector2(wx-camera,GROUND*(1-LAMP_SCALE)),0,Vector2.ONE*LAMP_SCALE)
 	var y = GROUND-390
@@ -1258,20 +1269,33 @@ func checkpoint_lantern(wx:float,on:bool):
 	draw_rect(Rect2(x-11,bulb.y-9,22,17),glass)
 	draw_line(Vector2(x-11,bulb.y+9),Vector2(x+11,bulb.y+9),PROP_EDGE,2,true)
 
+# Immutable terrain in world coordinates. Camera movement only changes the transform.
+var terrain_cache := {}
 func path_segment(left:float,right:float):
 	if left > camera+1920 or right < camera:
 		return
+	var key = Vector2(left,right)
+	if not terrain_cache.has(key):
+		terrain_cache[key] = terrain_geometry(left,right)
+	var geometry = terrain_cache[key]
+	draw_set_transform(Vector2(-camera,0))
+	draw_colored_polygon(geometry[0],Color("09191c"))
+	draw_polyline(geometry[1],Color("1e3936"),14,true)
+	draw_polyline(geometry[1],Color("628174"),3,true)
+	if not geometry[2].is_empty():
+		draw_multiline(geometry[2],Color("182f2d"),2,true)
+	draw_set_transform(Vector2.ZERO)
+
+func terrain_geometry(left:float,right:float):
 	var rim = PackedVector2Array()
 	var count = ceili((right-left)/12.0)
 	for i in count+1:
 		var wx = lerpf(left,right,float(i)/count)
-		rim.append(Vector2(wx-camera,surface_y(wx)))
+		rim.append(Vector2(wx,surface_y(wx)))
 	var bank = rim.duplicate()
-	bank.append(Vector2(right-camera,1080))
-	bank.append(Vector2(left-camera,1080))
-	draw_colored_polygon(bank,Color("09191c"))
-	draw_polyline(rim,Color("1e3936"),14,true)
-	draw_polyline(rim,Color("628174"),3,true)
+	bank.append(Vector2(right,1080))
+	bank.append(Vector2(left,1080))
+	var blades = PackedVector2Array()
 	# Short clumps leave the skyline clean around puzzle silhouettes.
 	for i in range(2,count-1,3):
 		var pos = rim[i]
@@ -1281,10 +1305,14 @@ func path_segment(left:float,right:float):
 		for k in 6:
 			var root_pt = pos+Vector2(k*2,0)
 			var blade = Vector2(sin(seed_x+k)*6,-9-6*cos(seed_x*k))
-			draw_line(root_pt,root_pt+blade,Color("182f2d"),2,true)
+			blades.append(root_pt)
+			blades.append(root_pt+blade)
+	return [bank,rim,blades]
 
 func gap_lips(left:float,right:float):
 	for wx in [left,right]:
+		if wx < camera-45 or wx > camera+1965:
+			continue
 		var lip = Vector2(wx-camera,surface_y(wx))
 		var inward = -1 if wx == left else 1
 		draw_line(lip,lip+Vector2(0,49),Color("425b54"),4,true)
@@ -1444,6 +1472,8 @@ func draw_walkway(left:float,right:float):
 	draw_polyline(rail,Color("142528"),5,true)
 
 func draw_rope(left:float,right:float):
+	if right < camera-80 or left > camera+2000:
+		return
 	var points = PackedVector2Array()
 	for i in 33:
 		var wx = lerpf(left,right,i/32.0)
@@ -1512,6 +1542,8 @@ func draw_split_path():
 	for step in UPPER_STEPS:
 		var left = step.x-camera
 		var right = step.y-camera
+		if right < -32 or left > 1952:
+			continue
 		var top = GROUND-step.z
 		var width = right-left
 		var slab = PackedVector2Array([
@@ -1543,22 +1575,25 @@ func draw_split_path():
 
 func draw_crossing():
 	draw_split_path()
-	var base = Vector2(BRIDGE-camera,GROUND)
-	if bridge < 1:
-		gap_lips(BRIDGE,BRIDGE+340)
-	var tip = base+Vector2.RIGHT.rotated(-PI*.48*(1-bridge))*340
-	line(base,tip,23,PROP_WOOD)
-	draw_line(base+Vector2.UP*7,tip+Vector2.UP*7,PROP_EDGE,3,true)
-	var wheel = base+Vector2(-58,-104)
-	line(wheel,wheel+Vector2(0,104),14,PROP_SHADE)
-	draw_arc(wheel,42,0,TAU,48,PROP_SHADE,10,true)
-	draw_arc(wheel,44,PI,TAU,24,PROP_EDGE,2,true)
-	for i in 6:
-		line(wheel,wheel+Vector2.from_angle(i*PI/3+bridge*TAU)*42,7,PROP_SHADE)
-	if bridge < 1:
-		draw_arc(wheel,54,-PI/2,-PI/2+bridge*TAU,60,Color("fff1be"),5,true)
+	if BRIDGE-camera > -380 and BRIDGE-camera < 2050:
+		var base = Vector2(BRIDGE-camera,GROUND)
+		if bridge < 1:
+			gap_lips(BRIDGE,BRIDGE+340)
+		var tip = base+Vector2.RIGHT.rotated(-PI*.48*(1-bridge))*340
+		line(base,tip,23,PROP_WOOD)
+		draw_line(base+Vector2.UP*7,tip+Vector2.UP*7,PROP_EDGE,3,true)
+		var wheel = base+Vector2(-58,-104)
+		line(wheel,wheel+Vector2(0,104),14,PROP_SHADE)
+		draw_arc(wheel,42,0,TAU,48,PROP_SHADE,10,true)
+		draw_arc(wheel,44,PI,TAU,24,PROP_EDGE,2,true)
+		for i in 6:
+			line(wheel,wheel+Vector2.from_angle(i*PI/3+bridge*TAU)*42,7,PROP_SHADE)
+		if bridge < 1:
+			draw_arc(wheel,54,-PI/2,-PI/2+bridge*TAU,60,Color("fff1be"),5,true)
 	for bar in HURDLES:
 		var bx = bar-camera
+		if bx < -90 or bx > 2010:
+			continue
 		var floor_y = surface_y(bar)
 		halo(bx,floor_y-38,165,140,Color(.84,.94,1,.25))
 		var base_pt = Vector2(bx,floor_y)
@@ -1567,6 +1602,8 @@ func draw_crossing():
 		line(peak,base_pt+Vector2(36,-6),15,PROP_WOOD)
 		line(peak+Vector2(10,12),peak+Vector2(36,2),7,PROP_SHADE)
 	var x = LOCK-camera
+	if x < -240 or x > 2160:
+		return
 	var target = Vector2(x,surface_y(LOCK)-380)
 	var spark = target+Vector2(0 if unlocked else light_offset(),0)
 	line(target-Vector2(155,0),target+Vector2(155,0),8,PROP_SHADE)
@@ -1686,3 +1723,8 @@ func _draw():
 	elif done:
 		msg = ""
 	caption(msg,960,968,31,Color("efeada"))
+
+func baked_texture(path:String) -> ImageTexture:
+	var image := Image.new()
+	image.load_png_from_buffer(FileAccess.get_file_as_bytes(path))
+	return ImageTexture.create_from_image(image)

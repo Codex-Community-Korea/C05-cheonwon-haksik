@@ -28,6 +28,8 @@ var audio = preload("res://game/game_audio.gd").new()
 const SHOT_AUDIO = ["alarm","alarm","sigh","message","clothes",""]
 
 func _ready():
+	$SpaceHint.add_theme_font_size_override("font_size", 30)
+	$SpaceHint.add_theme_font_override("font", preload("res://assets/fonts/GowunDodum-Regular.ttf"))
 	add_child(audio)
 	if not ending.is_empty() and "--preview-cookie" in OS.get_cmdline_user_args():
 		index = cuts.size()-1
@@ -101,12 +103,6 @@ func _process(delta):
 func _unhandled_key_input(event):
 	if not ending.is_empty() and index >= cuts.size()-1:
 		get_viewport().set_input_as_handled()
-		return
-	if ending.is_empty() and event.keycode == KEY_P and event.pressed and not event.echo:
-		get_viewport().set_input_as_handled()
-		var tree = get_tree()
-		tree.scene_changed.connect(func(): tree.current_scene.start_road(), CONNECT_ONE_SHOT)
-		tree.change_scene_to_file(GAME)
 		return
 	if event.keycode == KEY_SPACE and event.pressed and not event.echo:
 		get_viewport().set_input_as_handled()
